@@ -1,0 +1,115 @@
+{
+  "n_evaluated": 24,
+  "n_pos": 12,
+  "n_neg": 12,
+  "metrics": {
+    "Raw_BSA_A2": {
+      "ROC_AUC": 0.8542,
+      "PR_AUC": 0.8461
+    },
+    "UniPPI_Unweighted_Ablation_UIS": {
+      "ROC_AUC": 0.8403,
+      "PR_AUC": 0.8289
+    },
+    "AF3_ipTM": {
+      "ROC_AUC": 0.8993,
+      "PR_AUC": 0.9218
+    },
+    "Dunbrack_ipSAE": {
+      "ROC_AUC": 0.9167,
+      "PR_AUC": 0.9521
+    },
+    "UniPPI_v2_Jaccard": {
+      "ROC_AUC": 0.8681,
+      "PR_AUC": 0.8873
+    },
+    "UniPPI_v2_UIS_weighted": {
+      "ROC_AUC": 0.9236,
+      "PR_AUC": 0.9498
+    },
+    "UniPPI_v2_Ensemble_Score": {
+      "ROC_AUC": 0.9236,
+      "PR_AUC": 0.9438
+    }
+  },
+  "paired_bootstrap": {
+    "Weighted_UIS_vs_Unweighted_Ablation": {
+      "delta_auc": 0.0841,
+      "ci95": [
+        -0.0815,
+        0.2812
+      ],
+      "p_value": 0.376
+    },
+    "UniPPI_v2_Ensemble_vs_AF3_ipTM": {
+      "delta_auc": 0.0243,
+      "ci95": [
+        0.0,
+        0.0769
+      ],
+      "p_value": 0.2944
+    },
+    "UniPPI_v2_Ensemble_vs_Dunbrack_ipSAE": {
+      "delta_auc": 0.0069,
+      "ci95": [
+        -0.0336,
+        0.0625
+      ],
+      "p_value": 1.0
+    }
+  },
+  "wilcoxon_decoy_suppression": {
+    "n_decoys": 12,
+    "mean_unweighted_UIS_on_decoys": 0.5855,
+    "mean_weighted_UIS_on_decoys": 0.0591,
+    "mean_fp_reduction": 0.5264,
+    "wilcoxon_stat": 78.0,
+    "p_value_one_sided": 0.000244140625
+  },
+  "threshold_classification": {
+    "UniPPI_v2_UIS_weighted_ge_0.45": {
+      "threshold": 0.45,
+      "TP": 10,
+      "TN": 11,
+      "FP": 1,
+      "FN": 2,
+      "Sensitivity": 0.8333,
+      "Specificity": 0.9167,
+      "F1": 0.8696,
+      "MCC": 0.7526
+    },
+    "UniPPI_Unweighted_Ablation_ge_0.45": {
+      "threshold": 0.45,
+      "TP": 12,
+      "TN": 3,
+      "FP": 9,
+      "FN": 0,
+      "Sensitivity": 1.0,
+      "Specificity": 0.25,
+      "F1": 0.7273,
+      "MCC": 0.378
+    },
+    "AF3_ipTM_ge_0.60": {
+      "threshold": 0.6,
+      "TP": 8,
+      "TN": 11,
+      "FP": 1,
+      "FN": 4,
+      "Sensitivity": 0.6667,
+      "Specificity": 0.9167,
+      "F1": 0.7619,
+      "MCC": 0.6025
+    },
+    "Dunbrack_ipSAE_ge_0.50": {
+      "threshold": 0.5,
+      "TP": 9,
+      "TN": 11,
+      "FP": 1,
+      "FN": 3,
+      "Sensitivity": 0.75,
+      "Specificity": 0.9167,
+      "F1": 0.8182,
+      "MCC": 0.6761
+    }
+  }
+}

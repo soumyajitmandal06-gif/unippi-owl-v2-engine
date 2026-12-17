@@ -1,0 +1,107 @@
+{
+  "n_complexes": 345,
+  "n_clusters": 126,
+  "model_backbone": "facebook/esm2_t30_150M_UR50D",
+  "cluster_cv_5fold": {
+    "BSA_only": {
+      "pearson_r": 0.1488,
+      "spearman_rho": 0.1693,
+      "MAE": null,
+      "RMSE": null
+    },
+    "PRODIGY": {
+      "pearson_r": 0.1841,
+      "spearman_rho": 0.1785,
+      "MAE": 2.617,
+      "RMSE": 3.331
+    },
+    "UniPPI_v1.0": {
+      "pearson_r": 0.2765,
+      "spearman_rho": 0.258,
+      "MAE": 2.453,
+      "RMSE": 3.103
+    },
+    "ESM2_pLM_only": {
+      "pearson_r": 0.3487,
+      "spearman_rho": 0.3584,
+      "MAE": 2.187,
+      "RMSE": 2.761
+    },
+    "UniPPI_v2.0_Hybrid": {
+      "pearson_r": 0.4293,
+      "spearman_rho": 0.4328,
+      "MAE": 2.128,
+      "RMSE": 2.693
+    },
+    "bootstrap_v2_vs_v1": {
+      "delta_r": 0.1528,
+      "delta_r_ci95": [
+        0.0705,
+        0.2378
+      ],
+      "p_value_r": 0.0002,
+      "delta_mae": -0.3235,
+      "delta_mae_ci95": [
+        -0.4909,
+        -0.1558
+      ],
+      "p_value_mae": 0.0002
+    },
+    "bootstrap_v2_vs_PRODIGY": {
+      "delta_r": 0.2445,
+      "delta_r_ci95": [
+        0.1603,
+        0.3296
+      ],
+      "p_value_r": 0.0,
+      "delta_mae": -0.4879,
+      "delta_mae_ci95": [
+        -0.6687,
+        -0.3111
+      ],
+      "p_value_mae": 0.0
+    }
+  },
+  "temporal_post2011_holdout": {
+    "n_train": 276,
+    "n_test": 69,
+    "PRODIGY": {
+      "pearson_r": 0.1026,
+      "spearman_rho": 0.0679,
+      "MAE": 2.565,
+      "RMSE": 3.107
+    },
+    "UniPPI_v1.0": {
+      "pearson_r": 0.136,
+      "spearman_rho": 0.1091,
+      "MAE": 2.149,
+      "RMSE": 2.675
+    },
+    "ESM2_pLM_only": {
+      "pearson_r": 0.4027,
+      "spearman_rho": 0.3279,
+      "MAE": 1.858,
+      "RMSE": 2.266
+    },
+    "UniPPI_v2.0_Hybrid": {
+      "pearson_r": 0.4476,
+      "spearman_rho": 0.4208,
+      "MAE": 1.861,
+      "RMSE": 2.262
+    },
+    "bootstrap_v2_vs_PRODIGY": {
+      "delta_r": 0.3465,
+      "delta_r_ci95": [
+        0.1165,
+        0.5857
+      ],
+      "p_value_r": 0.0046,
+      "delta_mae": -0.704,
+      "delta_mae_ci95": [
+        -1.127,
+        -0.285
+      ],
+      "p_value_mae": 0.0002
+    }
+  }
+}
