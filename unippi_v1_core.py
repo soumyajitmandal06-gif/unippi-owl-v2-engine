@@ -1319,14 +1319,25 @@ def _compute_ipsae_core(pae_mat, idx_a, idx_b, pae_cutoff: float = 10.0):
         best = 0.0
         for i in src:
             row = pae_mat[i]
-            vals = [float(row[j]) for j in dst if float(row[j]) < pae_cutoff]
+            if not isinstance(row, (list, tuple)):
+                continue
+            rlen = len(row)
+            vals = []
+            for j in dst:
+                if 0 <= j < rlen and row[j] is not None:
+                    try:
+                        v = float(row[j])
+                        if math.isfinite(v) and 0.0 <= v < pae_cutoff:
+                            vals.append(v)
+                    except (TypeError, ValueError):
+                        pass
             nv = len(vals)
             if nv == 0: continue
             d0 = max(1.0, 1.24 * ((max(nv, 27) - 15.0) ** (1.0 / 3.0)) - 1.8)
             sc = sum(1.0 / (1.0 + (v / d0) ** 2) for v in vals) / nv
             if sc > best: best = sc
         return best
-    return round(max(_dir(ia, ib), _dir(ib, ia)), 4)
+    return round(max(0.0, min(1.0, max(_dir(ia, ib), _dir(ib, ia)))), 4)
 
 
 def _compute_pdockq2_core(pae_mat, contact_pairs_idx, plddt_map):
@@ -1338,8 +1349,19 @@ def _compute_pdockq2_core(pae_mat, contact_pairs_idx, plddt_map):
     iface_idxs = set()
     for ia, ib in contact_pairs_idx:
         if 0 <= ia < n_pae and 0 <= ib < n_pae:
-            p_ab = float(pae_mat[ia][ib])
-            p_ba = float(pae_mat[ib][ia])
+            row_a = pae_mat[ia]
+            row_b = pae_mat[ib]
+            if not isinstance(row_a, (list, tuple)) or not isinstance(row_b, (list, tuple)):
+                continue
+            if ib >= len(row_a) or ia >= len(row_b):
+                continue
+            try:
+                p_ab = float(row_a[ib])
+                p_ba = float(row_b[ia])
+            except (TypeError, ValueError):
+                continue
+            if not (math.isfinite(p_ab) and p_ab >= 0.0 and math.isfinite(p_ba) and p_ba >= 0.0):
+                continue
             pae_scores.append(1.0 / (1.0 + (p_ab / 10.0) ** 2))
             pae_scores.append(1.0 / (1.0 + (p_ba / 10.0) ** 2))
             iface_idxs.add(ia)
@@ -1347,7 +1369,15 @@ def _compute_pdockq2_core(pae_mat, contact_pairs_idx, plddt_map):
     if not pae_scores or not iface_idxs:
         return None
     mean_pae_scaled = sum(pae_scores) / len(pae_scores)
-    plddts = [float(plddt_map[i]) for i in iface_idxs if i in plddt_map]
+    plddts = []
+    for i in iface_idxs:
+        if i in plddt_map and plddt_map[i] is not None:
+            try:
+                pv = float(plddt_map[i])
+                if math.isfinite(pv) and pv >= 0.0:
+                    plddts.append(pv)
+            except (TypeError, ValueError):
+                pass
     if not plddts:
         return None
     mean_plddt = sum(plddts) / len(plddts)

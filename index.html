@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
-    <link rel="canonical" href="https://soumyajitmandal06-gif.github.io/unippi-owl-v2/">
+    <link rel="canonical" href="https://soumyajitmandal06-gif.github.io/unippi-owl-v2-engine/">
   <meta name="keywords" content="UniPPI-OWL, AlphaFold3 binding free energy, protein-RNA interaction, molecular glue, protein-ligand affinity, PAE, ipTM, PRODIGY">
   <meta property="og:title" content="UniPPI-OWL | Universal Protein–Protein &amp; Protein–RNA Affinity Resource">
-  <meta property="og:url" content="https://soumyajitmandal06-gif.github.io/unippi-owl-v2/">
+  <meta property="og:url" content="https://soumyajitmandal06-gif.github.io/unippi-owl-v2-engine/">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "UniPPI-OWL",
     "alternateName": ["unippiowl", "unippi-owl", "UniPPI-v1.0"],
-    "url": "https://soumyajitmandal06-gif.github.io/unippi-owl-v2/",
+    "url": "https://soumyajitmandal06-gif.github.io/unippi-owl-v2-engine/",
     "applicationCategory": "ScientificApplication",
     "operatingSystem": "Web Browser, Linux, Windows, macOS",
     "author": {
@@ -4307,31 +4307,32 @@
     
     function computeIpsaeJS(paeMat, idxA, idxB, paeCutoff = 10.0) {
       if (!Array.isArray(paeMat) || !paeMat.length || !idxA.length || !idxB.length) return null;
-      const nPae = paeMat.length;
-      const ia = idxA.filter(i => i >= 0 && i < nPae);
-      const ib = idxB.filter(j => j >= 0 && j < nPae);
+      const n = paeMat.length;
+      const ia = idxA.filter(i => i >= 0 && i < n);
+      const ib = idxB.filter(j => j >= 0 && j < n);
       if (!ia.length || !ib.length) return null;
       const dir = (src, dst) => {
         let best = 0.0;
         for (const i of src) {
           const row = paeMat[i];
-          if (!row) continue;
-          let sum = 0.0, nv = 0;
+          if (!Array.isArray(row)) continue;
           const vals = [];
           for (const j of dst) {
+            if (j < 0 || j >= row.length || row[j] === null || row[j] === undefined) continue;
             const v = Number(row[j]);
-            if (v < paeCutoff) vals.push(v);
+            if (Number.isFinite(v) && v >= 0.0 && v < paeCutoff) vals.push(v);
           }
-          nv = vals.length;
+          const nv = vals.length;
           if (!nv) continue;
           const d0 = Math.max(1.0, 1.24 * Math.pow(Math.max(nv, 27) - 15.0, 1.0 / 3.0) - 1.8);
+          let sum = 0.0;
           for (const v of vals) sum += 1.0 / (1.0 + Math.pow(v / d0, 2));
           const sc = sum / nv;
           if (sc > best) best = sc;
         }
         return best;
       };
-      return Number(Math.max(dir(ia, ib), dir(ib, ia)).toFixed(4));
+      return Number(Math.max(0.0, Math.min(1.0, Math.max(dir(ia, ib), dir(ib, ia)))).toFixed(4));
     }
 
     function computePdockq2JS(paeMat, contactPairsIdx, plddtMap) {
@@ -4341,8 +4342,12 @@
       const ifaceIdxs = new Set();
       for (const [ia, ib] of contactPairsIdx) {
         if (ia >= 0 && ia < nPae && ib >= 0 && ib < nPae) {
-          const pAB = Number(paeMat[ia][ib]);
-          const pBA = Number(paeMat[ib][ia]);
+          const rowA = paeMat[ia], rowB = paeMat[ib];
+          if (!Array.isArray(rowA) || !Array.isArray(rowB) || ib >= rowA.length || ia >= rowB.length) continue;
+          if (rowA[ib] === null || rowA[ib] === undefined || rowB[ia] === null || rowB[ia] === undefined) continue;
+          const pAB = Number(rowA[ib]);
+          const pBA = Number(rowB[ia]);
+          if (!Number.isFinite(pAB) || pAB < 0.0 || !Number.isFinite(pBA) || pBA < 0.0) continue;
           sumPaeScaled += 1.0 / (1.0 + Math.pow(pAB / 10.0, 2));
           sumPaeScaled += 1.0 / (1.0 + Math.pow(pBA / 10.0, 2));
           nPaePairs += 2;
@@ -4354,14 +4359,17 @@
       const meanPaeScaled = sumPaeScaled / nPaePairs;
       let sumPlddt = 0.0, nPl = 0;
       for (const idx of ifaceIdxs) {
-        if (plddtMap.has(idx)) { sumPlddt += Number(plddtMap.get(idx)); nPl++; }
+        if (plddtMap.has(idx)) {
+          const pv = Number(plddtMap.get(idx));
+          if (Number.isFinite(pv) && pv >= 0.0) { sumPlddt += pv; nPl++; }
+        }
       }
       if (!nPl) return null;
       let meanPlddt = sumPlddt / nPl;
       if (meanPlddt <= 1.0) meanPlddt *= 100.0;
       const x = meanPlddt * meanPaeScaled;
       const val = 1.3103 / (1.0 + Math.exp(-0.0747 * (x - 84.7326))) + 0.0050;
-      return Number(Math.max(0.0, Math.min(1.0, val)).toFixed(4));
+      return Number.isFinite(val) ? Number(Math.max(0.0, Math.min(1.0, val)).toFixed(4)) : null;
     }
 
 
@@ -4389,7 +4397,8 @@
       for (const c of contacts) {
         const eChan = 1.60*(c.sb||0) + 0.75*(c.hb||0) + 1.10*(c.pi||0) + 1.25*(c.catpi||0) + 0.45*(c.hp||0) + 0.85*(c.xb||0) + 2.10*(c.mcoord||0);
         const baseE = eChan > 0 ? eChan : 0.15;
-        const w = clamp(Number(c.weight ?? 1.0), 0, 1);
+        const _wRaw = (c.weight === null || c.weight === undefined) ? 1.0 : Number(c.weight);
+        const w = clamp(Number.isFinite(_wRaw) ? _wRaw : 1.0, 0, 1);
         const pae = Number.isFinite(Number(c.pae)) ? Number(c.pae) : null;
         for (const side of ["A", "B"]) {
           const raw = side === "A" ? (c.resA || c.res_a) : (c.resB || c.res_b);
@@ -4412,7 +4421,7 @@
         const mPae = e.paes.length ? e.paes.reduce((a,b)=>a+b,0)/e.paes.length : null;
         const lowConf = (mW < 0.35) || (mPae !== null && mPae > 8.0);
         const flag = (e.ddgRaw >= 1.5 && lowConf) ? "LOW_CONF_AF3_ARTIFACT" : (e.ddgConf >= 2.0 ? "HIGH_CONF_HOTSPOT" : (e.ddgConf >= 1.0 ? "MODERATE_HOTSPOT" : "NEUTRAL"));
-        return { residue: e.residue, ddgConf: e.ddgConf, ddgRaw: e.ddgRaw, n: e.n, flag };
+        return { residue: e.residue, ddgConf: e.ddgConf, ddgRaw: e.ddgRaw, n: e.n, meanWeight: Number(mW.toFixed(3)), meanPae: mPae !== null ? Number(mPae.toFixed(2)) : null, flag };
       }).sort((a,b) => (Math.round(b.ddgConf*100) - Math.round(a.ddgConf*100)) || (Math.round(b.ddgRaw*100) - Math.round(a.ddgRaw*100)) || a.residue.localeCompare(b.residue)).slice(0, topN);
     }
 
@@ -4466,9 +4475,9 @@
     function exportV2HotspotsCSV() {
       if (!LAST_V2_REC) return;
       const hs = computeAlanineHotspotsJS(LAST_V2_REC, 50);
-      const rows = [["complex_id","chain_pair","residue","ddG_ala_conf_kcal","ddG_ala_raw_kcal","n_contacts","reliability_flag"]];
+      const rows = [["complex_id","chain_pair","residue","ddG_ala_conf_kcal","ddG_ala_raw_kcal","n_contacts","mean_weight","mean_pae","reliability_flag"]];
       for (const h of hs) {
-        rows.push([LAST_V2_REC.complex_id || "", LAST_V2_REC.chain_pair || "", h.residue, h.ddgConf.toFixed(2), h.ddgRaw.toFixed(2), h.n, h.flag]);
+        rows.push([LAST_V2_REC.complex_id || "", LAST_V2_REC.chain_pair || "", h.residue, h.ddgConf.toFixed(2), h.ddgRaw.toFixed(2), h.n, h.meanWeight ?? "", h.meanPae ?? "", h.flag]);
       }
       const csvStr = rows.map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\n");
       const blob = new Blob([csvStr], { type: "text/csv;charset=utf-8;" });
@@ -5300,7 +5309,7 @@
     }
 
     function buildMasterDelimited(sep) {
-      const cols = ["complex_id","chain_pair","modality","loci_a","loci_b","conf_contacts","sha256_id","mode","UIS","UIS_threshold","UIS_margin","threshold_call","binding_class","pattern_id","dG_uni_kcal","dG_prodigy_kcal","dG_phys_kcal","Kd_M","Kd_nM","ipTM","LIS","pDockQ_PAE","pDockQ_coord","mean_intf_pLDDT","mean_intf_PAE_A","BSA_A2","wBSA_A2","intf_residues","nis_total","n_cb8_contacts","salt_bridges","h_bonds","hb_base","hb_2oh","hb_backbone","hydrophobic_contacts","pi_stacking","cation_pi","halogen_bonds","metal_coord_bonds","metal_outer_bonds","covalent_bonds","disulfides","steric_clashes","helical_prolines","proline_warning","f_apolar","elec_density_1000A2","mean_w_intf","lig_burial_pct","pocket_quality","rna_specificity_idx","ternary_partners","cooperativity_balance","top_hotspot","top_hotspot_score","incomplete_atoms_warning"];
+      const cols = ["complex_id","chain_pair","modality","loci_a","loci_b","conf_contacts","sha256_id","mode","UIS","UIS_threshold","UIS_margin","threshold_call","binding_class","pattern_id","dG_uni_kcal","dG_prodigy_kcal","dG_phys_kcal","Kd_M","Kd_nM","ipTM","LIS","ipsae","pdockq2","pDockQ_PAE","pDockQ_coord","mean_intf_pLDDT","mean_intf_PAE_A","BSA_A2","wBSA_A2","intf_residues","nis_total","n_cb8_contacts","salt_bridges","h_bonds","hb_base","hb_2oh","hb_backbone","hydrophobic_contacts","pi_stacking","cation_pi","halogen_bonds","metal_coord_bonds","metal_outer_bonds","covalent_bonds","disulfides","steric_clashes","helical_prolines","proline_warning","f_apolar","elec_density_1000A2","mean_w_intf","lig_burial_pct","pocket_quality","rna_specificity_idx","ternary_partners","cooperativity_balance","top_hotspot","top_hotspot_score","incomplete_atoms_warning"];
       const aliasMap = { loci_a: "lociA", loci_b: "lociB", conf_contacts: "confContactCount" };
       const rows = [cols.join(sep)];
       for (const r of ALL_RESULTS) {
@@ -5388,7 +5397,7 @@
   title   = {{UniPPI-OWL v2: Universal Multi-Modal Structure-to-Affinity and Atomic Interface Auditing Resource (Model UniPPI-v1.0)}},
   year    = {2026},
   version = {1.0},
-  url     = {https://soumyajitmandal06-gif.github.io/unippi-owl-v2/}
+  url     = {https://soumyajitmandal06-gif.github.io/unippi-owl-v2-engine/}
 }`;
       copyTextReliable(bib, "BibTeX citation copied to clipboard.", btnEl);
     }

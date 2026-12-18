@@ -13,6 +13,26 @@ import re
 from collections import Counter
 from typing import Dict, List, Tuple, Any
 
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    if val is None:
+        return default
+    try:
+        v = float(val)
+        return v if math.isfinite(v) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_opt_float(val: Any) -> float | None:
+    if val is None:
+        return None
+    try:
+        v = float(val)
+        return v if math.isfinite(v) else None
+    except (TypeError, ValueError):
+        return None
+
 MUTABLE_AA = {
     "ARG","ASN","ASP","CYS","GLN","GLU","HIS","ILE","LEU","LYS",
     "MET","PHE","PRO","SER","THR","TRP","TYR","VAL"
@@ -52,9 +72,9 @@ def compute_alanine_hotspots(pair_record: Dict[str, Any], top_n: int = 15) -> Li
             raw_w = c.get("weight_w")
         if raw_w is None:
             raw_w = c.get("w_ij", 1.0)
-        w_conf = max(0.0, min(1.0, float(raw_w)))
+        w_conf = max(0.0, min(1.0, _safe_float(raw_w, 1.0)))
         pae = c.get("pae") if c.get("pae") is not None else c.get("pae_A")
-        pae_val = float(pae) if pae is not None and math.isfinite(float(pae)) else None
+        pae_val = _safe_opt_float(pae)
 
         for side in ("A", "B"):
             raw_lbl = c.get(f"res_{side.lower()}") or c.get(f"res{side}")
@@ -157,13 +177,13 @@ def audit_ternary_glue_cooperativity(records: List[Dict[str, Any]]) -> List[Dict
         p1, p2 = parts
         bin_a = by_pair.get(f"{p1}-{lig}") or by_pair.get(f"{lig}-{p1}")
         bin_b = by_pair.get(f"{p2}-{lig}") or by_pair.get(f"{lig}-{p2}")
-        dg_tern = float(r.get("dG_uni_kcal", 0.0))
-        dg_a = float(bin_a.get("dG_uni_kcal", 0.0)) if bin_a else None
-        dg_b = float(bin_b.get("dG_uni_kcal", 0.0)) if bin_b else None
+        dg_tern = _safe_float(r.get("dG_uni_kcal"), 0.0)
+        dg_a = _safe_float(bin_a.get("dG_uni_kcal"), 0.0) if bin_a else None
+        dg_b = _safe_float(bin_b.get("dG_uni_kcal"), 0.0) if bin_b else None
         cand = [x for x in (dg_a, dg_b) if x is not None]
         best_bin_lig = min(cand) if cand else 0.0
         gain = round(dg_tern - best_bin_lig, 2)
-        hb_glue = int(r.get("h_bonds", 0))
+        hb_glue = int(_safe_float(r.get("h_bonds"), 0.0))
         audits.append({
             "ternary_pair": cp,
             "binary_partner_pairs": [f"{p1}-{lig}", f"{p2}-{lig}"],
@@ -183,7 +203,7 @@ def score_oligomeric_rna_avidity(records: List[Dict[str, Any]]) -> List[Dict[str
     by_rna: Dict[str, List[Dict[str, Any]]] = {}
     for r in records:
         if r.get("modality") != "PROTEIN-RNA": continue
-        if float(r.get("UIS", 0.0)) < 0.30 or float(r.get("dG_uni_kcal", 0.0)) > -2.0: continue
+        if _safe_float(r.get("UIS"), 0.0) < 0.30 or _safe_float(r.get("dG_uni_kcal"), 0.0) > -2.0: continue
         cp = str(r.get("chain_pair") or "")
         if "-" not in cp or "+" in cp: continue
         cA, cB = cp.split("-", 1)
@@ -196,9 +216,9 @@ def score_oligomeric_rna_avidity(records: List[Dict[str, Any]]) -> List[Dict[str
     oligomers = []
     for rna_c, sub_recs in by_rna.items():
         if len(sub_recs) < 2: continue
-        sub_recs = sorted(sub_recs, key=lambda x: float(x.get("dG_uni_kcal", 0.0)))
-        dgs = [float(x.get("dG_uni_kcal", 0.0)) for x in sub_recs]
-        bsas = [float(x.get("BSA_A2", 0.0)) for x in sub_recs]
+        sub_recs = sorted(sub_recs, key=lambda x: _safe_float(x.get("dG_uni_kcal"), 0.0))
+        dgs = [_safe_float(x.get("dG_uni_kcal"), 0.0) for x in sub_recs]
+        bsas = [_safe_float(x.get("BSA_A2"), 0.0) for x in sub_recs]
         dg_coop = dgs[0] + sum(0.55 * min(0.0, d) for d in dgs[1:]) - 0.85 * math.log(len(sub_recs))
         oligomers.append({"rna_chain": rna_c, "n_protein_subunits": len(sub_recs),
                           "subunit_pairs": [x.get("chain_pair") for x in sub_recs],
@@ -213,7 +233,7 @@ def estimate_ligand_torsional_penalty(records: List[Dict[str, Any]]) -> List[Dic
     for r in records:
         mod = str(r.get("modality") or "")
         if "LIGAND" not in mod and "METAL" not in mod and "ION" not in mod: continue
-        dg_v1 = float(r.get("dG_uni_kcal", 0.0))
+        dg_v1 = _safe_float(r.get("dG_uni_kcal"), 0.0)
         ha = int(r.get("lig_heavy_atoms") or 0)
         est_rot = max(0, int(round(0.22 * max(0, ha - 8)))) if ha > 20 else 0
         h_rot = round(0.10 * max(0, est_rot - 6), 2) if ha >= 50 else 0.0
@@ -245,7 +265,7 @@ def compute_ipsae_from_pae_matrix(pae_mat, idx_a: List[int], idx_b: List[int], p
         best = 0.0
         for i in src:
             row = pae_mat[i]
-            vals = [float(row[j]) for j in dst if float(row[j]) < pae_cutoff]
+            vals = [v for j in dst if 0 <= j < len(row) for v in [_safe_opt_float(row[j])] if v is not None and 0.0 <= v < pae_cutoff]
             nv = len(vals)
             if nv == 0:
                 continue
@@ -266,17 +286,18 @@ def compute_quad_signal_verdict(
     mode: str = "MODE_C_EXP_CRYSTAL",
 ) -> str:
     """Quad-Signal Consensus Verdict combining UIS_weighted + Dunbrack ipSAE + Zhu pDockQ2 + Ensemble Jaccard."""
-    uis_val = float(uis_w or 0.0)
+    uis_val = _safe_float(uis_w, 0.0)
     if "EXP" in str(mode or "").upper():
         return "EXPERIMENTAL_BIOPHYSICAL" if uis_val >= 0.45 else "EXPERIMENTAL_WEAK_OR_CRYSTAL"
-    ip_ok = (ipsae is None) or (float(ipsae) >= 0.45)
-    pd2_ok = (pdockq2 is None) or (float(pdockq2) >= 0.23)
-    jac_ok = (mean_jaccard is None) or (float(mean_jaccard) >= 0.45)
+    ip_v = _safe_opt_float(ipsae); pd2_v = _safe_opt_float(pdockq2); jac_v = _safe_opt_float(mean_jaccard)
+    ip_ok = (ip_v is None) or (ip_v >= 0.45)
+    pd2_ok = (pd2_v is None) or (pd2_v >= 0.23)
+    jac_ok = (jac_v is None) or (jac_v >= 0.45)
     if uis_val >= 0.45 and ip_ok and pd2_ok and jac_ok:
         return "HIGH_CONF_CONSENSUS"
     if uis_val >= 0.45 and (not ip_ok or not pd2_ok or not jac_ok):
         return "IDR_RESCUED_BINDER"
-    if uis_val >= 0.25 or (ipsae is not None and float(ipsae) >= 0.45) or (pdockq2 is not None and float(pdockq2) >= 0.23):
+    if uis_val >= 0.25 or (ip_v is not None and ip_v >= 0.45) or (pd2_v is not None and pd2_v >= 0.23):
         return "BORDERLINE_FLEXIBLE"
     return "LIKELY_HALLUCINATION"
 
