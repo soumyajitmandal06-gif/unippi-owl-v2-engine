@@ -1,0 +1,138 @@
+{
+  "n_evaluated": 50,
+  "n_pos": 25,
+  "n_neg": 25,
+  "metrics": {
+    "Raw_BSA_A2": {
+      "ROC_AUC": 0.7088,
+      "PR_AUC": 0.7232
+    },
+    "UniPPI_Unweighted_Ablation_UIS": {
+      "ROC_AUC": 0.7472,
+      "PR_AUC": 0.7379
+    },
+    "AF3_ipTM": {
+      "ROC_AUC": 0.8688,
+      "PR_AUC": 0.8869
+    },
+    "Dunbrack_ipSAE": {
+      "ROC_AUC": 0.9016,
+      "PR_AUC": 0.9229
+    },
+    "Zhu_pDockQ2": {
+      "ROC_AUC": 0.8848,
+      "PR_AUC": 0.9063
+    },
+    "UniPPI_v2_Jaccard": {
+      "ROC_AUC": 0.8496,
+      "PR_AUC": 0.8243
+    },
+    "UniPPI_v2_UIS_weighted": {
+      "ROC_AUC": 0.912,
+      "PR_AUC": 0.9174
+    },
+    "UniPPI_v2_Ensemble_Score": {
+      "ROC_AUC": 0.9136,
+      "PR_AUC": 0.9154
+    }
+  },
+  "paired_bootstrap": {
+    "Weighted_UIS_vs_Unweighted_Ablation": {
+      "delta_auc": 0.1639,
+      "ci95": [
+        0.0515,
+        0.2885
+      ],
+      "p_value": 0.003
+    },
+    "UniPPI_v2_Ensemble_vs_AF3_ipTM": {
+      "delta_auc": 0.0449,
+      "ci95": [
+        0.0022,
+        0.0986
+      ],
+      "p_value": 0.0416
+    },
+    "UniPPI_v2_Ensemble_vs_Dunbrack_ipSAE": {
+      "delta_auc": 0.0122,
+      "ci95": [
+        -0.0279,
+        0.0552
+      ],
+      "p_value": 0.5662
+    },
+    "UniPPI_v2_Weighted_UIS_vs_Zhu_pDockQ2": {
+      "delta_auc": 0.0274,
+      "ci95": [
+        -0.0224,
+        0.0833
+      ],
+      "p_value": 0.301
+    }
+  },
+  "wilcoxon_decoy_suppression": {
+    "n_decoys": 25,
+    "mean_unweighted_UIS_on_decoys": 0.5879,
+    "mean_weighted_UIS_on_decoys": 0.0694,
+    "mean_fp_reduction": 0.5185,
+    "wilcoxon_stat": 325.0,
+    "p_value_one_sided": 6.535302739006537e-06
+  },
+  "threshold_classification": {
+    "UniPPI_v2_UIS_weighted_ge_0.45": {
+      "threshold": 0.45,
+      "TP": 18,
+      "TN": 23,
+      "FP": 2,
+      "FN": 7,
+      "Sensitivity": 0.72,
+      "Specificity": 0.92,
+      "F1": 0.8,
+      "MCC": 0.6532
+    },
+    "UniPPI_Unweighted_Ablation_ge_0.45": {
+      "threshold": 0.45,
+      "TP": 24,
+      "TN": 7,
+      "FP": 18,
+      "FN": 1,
+      "Sensitivity": 0.96,
+      "Specificity": 0.28,
+      "F1": 0.7164,
+      "MCC": 0.3273
+    },
+    "AF3_ipTM_ge_0.60": {
+      "threshold": 0.6,
+      "TP": 16,
+      "TN": 23,
+      "FP": 2,
+      "FN": 9,
+      "Sensitivity": 0.64,
+      "Specificity": 0.92,
+      "F1": 0.7442,
+      "MCC": 0.5833
+    },
+    "Dunbrack_ipSAE_ge_0.50": {
+      "threshold": 0.5,
+      "TP": 15,
+      "TN": 23,
+      "FP": 2,
+      "FN": 10,
+      "Sensitivity": 0.6,
+      "Specificity": 0.92,
+      "F1": 0.7143,
+      "MCC": 0.5489
+    },
+    "Zhu_pDockQ2_ge_0.23": {
+      "threshold": 0.23,
+      "TP": 14,
+      "TN": 25,
+      "FP": 0,
+      "FN": 11,
+      "Sensitivity": 0.56,
+      "Specificity": 1.0,
+      "F1": 0.7179,
+      "MCC": 0.6236
+    }
+  }
+}
