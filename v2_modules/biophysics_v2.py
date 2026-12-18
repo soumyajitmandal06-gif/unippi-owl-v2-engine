@@ -164,24 +164,33 @@ def compute_ensemble_jaccard(model_records: List[Dict[str, Any]], chain_pair: st
 
 def audit_ternary_glue_cooperativity(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Compare joint ternary pocket dG(P1+P2-Lig) against strongest single-chain binary affinity min(dG(P1-Lig), dG(P2-Lig))."""
-    by_pair = {r.get("chain_pair"): r for r in records}
+    by_model_pair = {(r.get("complex_id"), r.get("chain_pair")): r for r in records}
+    by_pair_fallback = {r.get("chain_pair"): r for r in records}
     audits = []
     for r in records:
         cp = str(r.get("chain_pair") or "")
+        mod = str(r.get("modality") or "").upper()
         if "+" not in cp or "-" not in cp:
+            continue
+        if mod and mod != "TERNARY-GLUE" and not ("GLUE" in mod or "TERNARY" in mod):
             continue
         left, lig = cp.split("-", 1)
         parts = left.split("+")
         if len(parts) != 2:
             continue
         p1, p2 = parts
-        bin_a = by_pair.get(f"{p1}-{lig}") or by_pair.get(f"{lig}-{p1}")
-        bin_b = by_pair.get(f"{p2}-{lig}") or by_pair.get(f"{lig}-{p2}")
+        cid = r.get("complex_id")
+        bin_a = (by_model_pair.get((cid, f"{p1}-{lig}")) or by_model_pair.get((cid, f"{lig}-{p1}"))
+                 or by_pair_fallback.get(f"{p1}-{lig}") or by_pair_fallback.get(f"{lig}-{p1}"))
+        bin_b = (by_model_pair.get((cid, f"{p2}-{lig}")) or by_model_pair.get((cid, f"{lig}-{p2}"))
+                 or by_pair_fallback.get(f"{p2}-{lig}") or by_pair_fallback.get(f"{lig}-{p2}"))
         dg_tern = _safe_float(r.get("dG_uni_kcal"), 0.0)
         dg_a = _safe_float(bin_a.get("dG_uni_kcal"), 0.0) if bin_a else None
         dg_b = _safe_float(bin_b.get("dG_uni_kcal"), 0.0) if bin_b else None
         cand = [x for x in (dg_a, dg_b) if x is not None]
-        best_bin_lig = min(cand) if cand else 0.0
+        if not cand:
+            continue
+        best_bin_lig = min(cand)
         gain = round(dg_tern - best_bin_lig, 2)
         hb_glue = int(_safe_float(r.get("h_bonds"), 0.0))
         audits.append({

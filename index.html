@@ -820,8 +820,8 @@
         </div>
       </div>
 
-      <aside class="model-card" aria-label="UniPPI-v1.0 model summary">
-        <div class="model-card-head"><span>UniPPI-v1.0 at a glance</span><span>CLIENT-SIDE</span></div>
+      <aside class="model-card" aria-label="UniPPI-v2.0 model summary">
+        <div class="model-card-head"><span>UniPPI-v2.0 at a glance</span><span>CLIENT-SIDE</span></div>
         <div class="model-row"><span>Modalities</span><strong>PPI · RNA/DNA · Ligand · Metal · Glue</strong></div>
         <div class="model-row"><span>IDR protection</span><strong>w<sub>i,j</sub> PAE Damping + Local LIS</strong></div>
         <div class="model-row"><span>Decision threshold</span><strong>UIS ≥ 0.5000 (High: 0.6500)</strong></div>
@@ -941,7 +941,7 @@
 
     <div id="statusBanner" class="status-banner ok" style="display:none;">
       <span id="statusText">Analysis complete.</span>
-      <span style="font-family:var(--font-mono); font-size:12px;">Model: UniPPI-v1.0 · Frozen Threshold: 0.5000 · Parity: 100% CLI Match</span>
+      <span style="font-family:var(--font-mono); font-size:12px;">Model: UniPPI-v2.0 · Quad-Signal (UIS/ipSAE/pDockQ2/Jaccard) · 100% CLI Parity</span>
     </div>
 
     <section class="card" id="leaderboardCard" style="display:none;">
@@ -1680,7 +1680,7 @@
         <div class="footer-col-title">Frozen Resource Specification</div>
         <div style="font-family:var(--font-mono); font-size:12px; display:grid; gap:3px;">
           <div>Platform / Repo: <code>UniPPI-OWL v2</code></div>
-          <div>Frozen Physics Model: <code>UniPPI-v1.0</code></div>
+          <div>Dual-Engine Model: <code>UniPPI-v2.0</code> (Tier-1 Physics + Tier-2 ESM-2)</div>
           <div>Decision Threshold: <code>UIS = 0.5000</code> (High: <code>0.6500</code>)</div>
           <div>Physics Core Cutoff: <code>5.5 Å</code> (Locked)</div>
           <div>Execution: <code>100% Local RAM / Offline CLI</code></div>
@@ -4039,7 +4039,7 @@
         ban.style.color = "#78350f";
         const whyTxt = forceCb
           ? `<strong>Coordinate-Only Comparison Active (Mode B forced on .zip):</strong> ${LAST_SKIPPED_PAE_JSON} PAE/ipTM JSON file(s) were intentionally bypassed so you can compare coordinate-only scoring (<code>0.85 &times; [0.55&middot;pDockQ + 0.45&middot;&sigma;<sub>aff</sub>]</code>, zero PAE damping) directly against Mode A.`
-          : `<strong>Mode B Coordinate-Only Warning (PAE/ipTM JSON Absent):</strong> Standalone predicted <code>.cif/.pdb</code> files lack AF3 <code>*_full_data_*.json</code> PAE matrices, so UniPPI-v1.0 applies the conservative Mode B coordinate fallback (<code>0.85&times;</code> cap, no PAE damping, no ipTM/LIS). Upload the full AlphaFold 3 <code>.zip</code> bundle (or pair the sibling JSON) for full Mode A IDR-rescue scoring.`;
+          : `<strong>Mode B Coordinate-Only Warning (PAE/ipTM JSON Absent):</strong> Standalone predicted <code>.cif/.pdb</code> files lack AF3 <code>*_full_data_*.json</code> PAE matrices, so UniPPI-v2.0 applies the conservative Mode B coordinate fallback (<code>0.85&times;</code> cap, no PAE damping, no ipTM/LIS). Upload the full AlphaFold 3 <code>.zip</code> bundle (or pair the sibling JSON) for full Mode A IDR-rescue scoring.`;
         const btnHtml = (forceCb && canToggleZip)
           ? ` <button class="btn btn-secondary btn-sm" type="button" style="margin-left:8px;" onclick="toggleForceCoordModeFromBanner(false)">Restore Full PAE Scoring (Mode A)</button>`
           : "";
@@ -4453,19 +4453,35 @@
       reader.onload = () => {
         try {
           const data = JSON.parse(String(reader.result || "{}"));
-          const list = data.tier2_plm_predictions || [];
+          const list = Array.isArray(data) ? data : (data.tier2_plm_predictions || data.predictions || []);
           let loaded = 0;
           for (const item of list) {
-            if (item.chain_pair && item.dG_v2_tier2_kcal !== undefined) {
-              TIER2_PRED_MAP[`${item.complex_id || ""}::${item.chain_pair}`] = item;
-              TIER2_PRED_MAP[item.chain_pair] = item;
+            if (item && item.chain_pair && Number.isFinite(Number(item.dG_v2_tier2_kcal))) {
+              const norm = Object.assign({}, item, {
+                backbone: item.backbone || item.model || data.backbone || data.model || "ESM-2 150M",
+                dG_v2_tier2_kcal: Number(item.dG_v2_tier2_kcal),
+                residual_shift_kcal: Number.isFinite(Number(item.residual_shift_kcal))
+                  ? Number(item.residual_shift_kcal)
+                  : (Number.isFinite(Number(item.delta_plm_kcal)) ? Number(item.delta_plm_kcal) : null),
+                Kd_v2_tier2_nM: Number.isFinite(Number(item.Kd_v2_tier2_nM))
+                  ? Number(item.Kd_v2_tier2_nM)
+                  : (Number.isFinite(Number(item.Kd_v2_nM)) ? Number(item.Kd_v2_nM) : null),
+              });
+              TIER2_PRED_MAP[`${norm.complex_id || ""}::${norm.chain_pair}`] = norm;
+              TIER2_PRED_MAP[norm.chain_pair] = norm;
               loaded++;
             }
           }
           if (LAST_V2_REC) renderV2BiophysicsPanel(LAST_V2_REC);
-          alert(`Loaded ${loaded} Tier-2 ESM-2 AI prediction(s) into UniPPI-OWL v2.0!`);
+          const msg = `Loaded ${loaded} Tier-2 ESM-2 AI prediction(s) into UniPPI-OWL v2.0!`;
+          if (typeof showToast === "function") showToast(msg, loaded > 0 ? "info" : "warn");
+          else alert(msg);
         } catch (err) {
-          alert("Could not parse Tier-2 JSON: " + err.message);
+          const emsg = "Could not parse Tier-2 JSON: " + err.message;
+          if (typeof showToast === "function") showToast(emsg, "error");
+          else alert(emsg);
+        } finally {
+          if (evt && evt.target) evt.target.value = "";
         }
       };
       reader.readAsText(f);
@@ -4527,23 +4543,32 @@
         const pen = ha >= 50 ? 0.10 * Math.max(0, estRot - 6) : 0.0;
         extras.push(`Ligand H_rot Penalty (~${estRot} rot bonds): +${pen.toFixed(2)} kcal/mol → ΔG_v2 ${(Number(rec.dG_uni_kcal||0) + pen).toFixed(2)} kcal/mol`);
       }
-      // Ternary glue bridge check: dG(P1+P2-Lig) - min(dG(P1-Lig), dG(P2-Lig))
-      if ((rec.chain_pair || "").includes("+") && (rec.chain_pair || "").includes("-")) {
+      // Ternary glue bridge check: dG(P1+P2-Lig) - min(dG(P1-Lig), dG(P2-Lig)) — strictly for TERNARY-GLUE complexes with binary partners
+      const recModUp = String(rec.modality || "").toUpperCase();
+      if ((recModUp === "TERNARY-GLUE" || recModUp.includes("GLUE") || recModUp.includes("TERNARY")) && (rec.chain_pair || "").includes("+") && (rec.chain_pair || "").includes("-")) {
         const [leftPart, ligPart] = rec.chain_pair.split("-", 2);
         const left = leftPart.split("+");
         if (left.length === 2 && ligPart) {
           const binA = ALL_RESULTS.find(x => x.complex_id === rec.complex_id && (x.chain_pair === `${left[0]}-${ligPart}` || x.chain_pair === `${ligPart}-${left[0]}`));
           const binB = ALL_RESULTS.find(x => x.complex_id === rec.complex_id && (x.chain_pair === `${left[1]}-${ligPart}` || x.chain_pair === `${ligPart}-${left[1]}`));
-          const cands = [binA, binB].filter(Boolean).map(x => Number(x.dG_uni_kcal || 0));
-          const bestBin = cands.length ? Math.min(...cands) : 0.0;
-          const gain = Number(rec.dG_uni_kcal || 0) - bestBin;
-          const glueTag = (gain <= -2.0 && Number(rec.h_bonds || 0) >= 1) ? " [GLUE-DRIVEN]" : "";
-          extras.push(`Ternary Bridge Cooperativity (ΔG_tern − best ΔG_bin): ${gain >= 0 ? "+" : ""}${gain.toFixed(2)} kcal/mol${glueTag}`);
+          const cands = [binA, binB].filter(Boolean).map(x => Number(x.dG_uni_kcal || 0)).filter(Number.isFinite);
+          if (cands.length > 0) {
+            const bestBin = Math.min(...cands);
+            const gain = Number(rec.dG_uni_kcal || 0) - bestBin;
+            const glueTag = (gain <= -2.0 && Number(rec.h_bonds || 0) >= 1) ? " [GLUE-DRIVEN]" : "";
+            extras.push(`Ternary Bridge Cooperativity (ΔG_tern − best ΔG_bin): ${gain >= 0 ? "+" : ""}${gain.toFixed(2)} kcal/mol${glueTag}`);
+          }
         }
       }
       const t2Hit = TIER2_PRED_MAP[`${rec.complex_id || ""}::${rec.chain_pair}`] || TIER2_PRED_MAP[rec.chain_pair];
       if (t2Hit) {
-        extras.unshift(`Tier-2 AI (${t2Hit.backbone}): ΔG_v2 = ${t2Hit.dG_v2_tier2_kcal} kcal/mol (shift ${t2Hit.residual_shift_kcal >= 0 ? "+" : ""}${t2Hit.residual_shift_kcal}) · Kd = ${t2Hit.Kd_v2_tier2_nM} nM`);
+        const bb = t2Hit.backbone || "ESM-2 150M";
+        const dg2 = Number(t2Hit.dG_v2_tier2_kcal);
+        const sh = t2Hit.residual_shift_kcal;
+        const kd2 = t2Hit.Kd_v2_tier2_nM;
+        const shiftPart = Number.isFinite(sh) ? ` (shift ${sh >= 0 ? "+" : ""}${sh.toFixed(2)})` : "";
+        const kdPart = Number.isFinite(kd2) ? ` · Kd = ${kd2.toFixed(2)} nM` : "";
+        extras.unshift(`Tier-2 AI (${bb}): ΔG_v2 = ${Number.isFinite(dg2) ? dg2.toFixed(2) : "NA"} kcal/mol${shiftPart}${kdPart}`);
       }
       if (extraLine) extraLine.textContent = extras.length ? extras.join("  |  ") : "Per-residue confidence-calibrated alanine scanning (18 mutable standard amino acids):";
 
@@ -5404,7 +5429,7 @@
     function copyUniPPICitation(btnEl=null) {
       const bib = `@software{mandal2026unippiowl,
   author  = {Mandal, Soumyajit},
-  title   = {{UniPPI-OWL v2: Universal Multi-Modal Structure-to-Affinity and Atomic Interface Auditing Resource (Model UniPPI-v1.0)}},
+  title   = {{UniPPI-OWL v2.0: Universal Multi-Modal Dual-Engine Structure-to-Affinity and Quad-Signal Interface Auditing Resource}},
   year    = {2026},
   version = {1.0},
   url     = {https://soumyajitmandal06-gif.github.io/unippi-owl-v2-engine/}
