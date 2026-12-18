@@ -157,6 +157,8 @@ def audit_single_af3_job(job_path: Path, job_id: str = "") -> Dict:
                 weighted_recs.append(best_w)
                 unweighted_recs.append(best_u)
                 ipsae_vals.append(best_ipsae)
+                if best_w.get("pdockq2") is not None:
+                    pdockq2_vals.append(float(best_w["pdockq2"]))
 
         # Aggregate across seeds (model_0 = top ranked, plus mean across all seeds)
         primary_pair = weighted_recs[0]["chain_pair"]
@@ -311,10 +313,48 @@ def main():
     }
 
     # Paired Wilcoxon test on decoy false-positive suppression (UIS_unweighted vs UIS_weighted on y==0)
-    from scipy.stats import wilcoxon
+    def _wilcoxon_greater(x_arr, y_arr):
+        try:
+            from scipy.stats import wilcoxon as _sc_wil
+            return _sc_wil(x_arr, y_arr, alternative="greater")
+        except ImportError:
+            diffs = [float(a - b) for a, b in zip(x_arr, y_arr) if abs(float(a - b)) > 1e-12]
+            n = len(diffs)
+            if n == 0:
+                return 0.0, 1.0
+            abs_d = [abs(d) for d in diffs]
+            order = sorted(range(n), key=lambda i: abs_d[i])
+            ranks = [0.0] * n
+            i = 0
+            while i < n:
+                j = i
+                while j + 1 < n and abs(abs_d[order[j + 1]] - abs_d[order[i]]) <= 1e-12:
+                    j += 1
+                avg_r = 0.5 * (i + j) + 1.0
+                for k in range(i, j + 1):
+                    ranks[order[k]] = avg_r
+                i = j + 1
+            w_plus = sum(ranks[idx] for idx, d in enumerate(diffs) if d > 0)
+            if n <= 20:
+                hranks = [int(round(2 * r)) for r in ranks]
+                target = int(round(2 * w_plus))
+                dp = {0: 1}
+                for hr in hranks:
+                    ndp = {}
+                    for s_val, cnt in dp.items():
+                        ndp[s_val] = ndp.get(s_val, 0) + cnt
+                        ndp[s_val + hr] = ndp.get(s_val + hr, 0) + cnt
+                    dp = ndp
+                p_exact = sum(cnt for s_val, cnt in dp.items() if s_val >= target) / (2 ** n)
+                return float(w_plus), float(p_exact)
+            mean_w = n * (n + 1) / 4.0
+            std_w = math.sqrt(n * (n + 1) * (2 * n + 1) / 24.0)
+            z = (w_plus - mean_w - 0.5) / std_w if std_w > 0 else 0.0
+            return float(w_plus), float(0.5 * math.erfc(z / math.sqrt(2.0)))
+
     neg_mask = (y == 0)
     if int(np.sum(neg_mask)) >= 5:
-        stat_w, p_w = wilcoxon(s_u[neg_mask], s_w[neg_mask], alternative="greater")
+        stat_w, p_w = _wilcoxon_greater(s_u[neg_mask], s_w[neg_mask])
         summary["wilcoxon_decoy_suppression"] = {
             "n_decoys": int(np.sum(neg_mask)),
             "mean_unweighted_UIS_on_decoys": round(float(np.mean(s_u[neg_mask])), 4),
