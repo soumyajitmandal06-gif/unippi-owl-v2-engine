@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="unippi-owl-build" content="2.0.4" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
     <link rel="canonical" href="https://soumyajitmandal06-gif.github.io/unippi-owl-v2-engine/">
@@ -783,6 +785,14 @@
     #leaderboardTable tbody tr.selected-row td:nth-child(1), #leaderboardTable tbody tr.selected-row td:nth-child(2) { background: #e6f2fb; }
     #leaderboardTable thead th:nth-child(1), #leaderboardTable thead th:nth-child(2) { z-index: 5; background: var(--bg-soft); }
     .scroll-hint { font-size: 11.5px; color: var(--text-light); margin-bottom: 6px; }
+
+    /* Round-4 Mobile Responsiveness & Overflow Guard */
+    html, body { max-width: 100%; overflow-x: clip; }
+    .table-wrap, pre, #studioJobPreview, #contactSvgWrap, #paeSvgWrap, #burialSvgWrap { max-width: 100%; overflow-x: auto; }
+    @media (max-width: 640px) {
+      .workspace-shell, .card, .hero-grid, .studio-grid, .diff-grid, .controls-grid { min-width: 0 !important; max-width: 100% !important; }
+      svg { max-width: 100%; height: auto; }
+    }
   </style>
 </head>
 <body>
@@ -1144,6 +1154,33 @@
           </div>
         </div>
       </div>
+
+      
+      <section id="interpretationGuideV2" style="margin-top:20px; border:1px solid #cbd5e1; border-left:4px solid #0f766e; border-radius:10px; padding:16px 18px; background:#f8fafc;">
+        <div style="font-size:11px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#0f766e; margin-bottom:4px;">Interpretation &amp; Domain Guardrails · UniPPI-OWL v2.0</div>
+        <h3 style="margin:0 0 8px 0; font-size:15.5px; color:#0f172a;">Four Orthogonal Evidence Layers Contribute to Every Verdict</h3>
+        <p style="margin:0 0 10px 0; font-size:12.5px; color:#334155; line-height:1.55;">
+          UniPPI-OWL v2.0 separates atomic physics, predicted-error geometry, multi-model ensemble stability, and optional sequence-level pLM refinement. Read these layers together rather than treating <strong>UIS</strong> as a literal percentage probability.
+        </p>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; font-size:12px; color:#1e293b;">
+          <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:7px; padding:10px 12px;">
+            <strong style="color:#0f766e;">1. Atomic Biophysics (UIS &amp; &Delta;G<sub>uni</sub>)</strong>
+            <p style="margin:4px 0 0 0; color:#475569; line-height:1.45;">Calibrated operating score combining confidence-weighted contacts, BSA, H-bonds, salt bridges, metal coordination, and PRODIGY/physical &Delta;G. Thresholds: <code>&ge;0.45</code> (Track 4B AF3), <code>&ge;0.50</code> (standard), <code>&ge;0.65</code> (high-confidence).</p>
+          </div>
+          <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:7px; padding:10px 12px;">
+            <strong style="color:#1d4ed8;">2. PAE Geometry (ipSAE &amp; pDockQ2)</strong>
+            <p style="margin:4px 0 0 0; color:#475569; line-height:1.45;">Independent Dunbrack <code>ipSAE</code> (<code>&ge;0.30</code>) and Zhu <code>pDockQ2</code> (<code>&ge;0.23</code>) computed directly from AF3/Boltz/Chai/Protenix PAE matrices. <strong>Unavailable PAE on crystal structures (Mode C) or Mode B is neutral, never negative evidence.</strong></p>
+          </div>
+          <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:7px; padding:10px 12px;">
+            <strong style="color:#b45309;">3. Ensemble Stability (Jaccard)</strong>
+            <p style="margin:4px 0 0 0; color:#475569; line-height:1.45;">Pairwise contact conservation across multi-seed ensembles: <code>&ge;0.75</code> Conserved, <code>0.40–0.75</code> Moderate Flexibility, <code>&lt;0.40</code> Unstable. Single-model runs report <code>SINGLE_MODEL</code> neutrally.</p>
+          </div>
+          <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:7px; padding:10px 12px;">
+            <strong style="color:#6d28d9;">4. Tier-2 ESM-2 &amp; Domain Limits</strong>
+            <p style="margin:4px 0 0 0; color:#475569; line-height:1.45;">Backbone-only traces are flagged automatically. Rigid-body Tier-1 &Delta;G saturates near <code>&minus;11 kcal/mol</code> on ultra-tight electrostatic PPIs; import a Colab T4 Tier-2 ESM-2 150M JSON for refined &Delta;G<sub>v2</sub>.</p>
+          </div>
+        </div>
+      </section>
 
       <div id="hotspotPanelWrap" style="margin-top:18px; border:1px solid var(--border); border-radius:8px; padding:14px 16px; background:var(--bg-subtle);">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
@@ -3406,9 +3443,7 @@
       switchWorkspaceTab("auditor");
       const qList = document.getElementById("batchFileQueueList");
       if (qList) qList.innerHTML = `<div style="color:var(--primary); font-weight:600;">Loading experimental ligand complex 1M17.cif (EGFR Kinase + Erlotinib AQ4)...</div>`;
-      const urls = (typeof location !== "undefined" && location.protocol === "file:")
-        ? ["https://files.rcsb.org/download/1M17.cif"]
-        : ["./benchmarks/1M17.cif", "https://files.rcsb.org/download/1M17.cif"];
+      const urls = ["https://files.rcsb.org/download/1M17.cif"];
       let text = "", lastErr = "Network error";
       for (const u of urls) {
         try {
@@ -5334,7 +5369,7 @@
     }
 
     function buildMasterDelimited(sep) {
-      const cols = ["complex_id","chain_pair","modality","loci_a","loci_b","conf_contacts","sha256_id","mode","UIS","UIS_threshold","UIS_margin","threshold_call","binding_class","pattern_id","dG_uni_kcal","dG_prodigy_kcal","dG_phys_kcal","Kd_M","Kd_nM","ipTM","LIS","ipsae","pdockq2","quad_signal_verdict","pDockQ_PAE","pDockQ_coord","mean_intf_pLDDT","mean_intf_PAE_A","BSA_A2","wBSA_A2","intf_residues","nis_total","n_cb8_contacts","salt_bridges","h_bonds","hb_base","hb_2oh","hb_backbone","hydrophobic_contacts","pi_stacking","cation_pi","halogen_bonds","metal_coord_bonds","metal_outer_bonds","covalent_bonds","disulfides","steric_clashes","helical_prolines","proline_warning","f_apolar","elec_density_1000A2","mean_w_intf","lig_burial_pct","pocket_quality","rna_specificity_idx","ternary_partners","cooperativity_balance","top_hotspot","top_hotspot_score","incomplete_atoms_warning"];
+      const cols = ["model_version","complex_id","chain_pair","modality","loci_a","loci_b","conf_contacts","sha256_id","mode","UIS","UIS_threshold","UIS_margin","threshold_call","binding_class","pattern_id","dG_uni_kcal","dG_prodigy_kcal","dG_phys_kcal","Kd_M","Kd_nM","ipTM","LIS","ipsae","pdockq2","quad_signal_verdict","pDockQ_PAE","pDockQ_coord","mean_intf_pLDDT","mean_intf_PAE_A","BSA_A2","wBSA_A2","intf_residues","nis_total","n_cb8_contacts","salt_bridges","h_bonds","hb_base","hb_2oh","hb_backbone","hydrophobic_contacts","pi_stacking","cation_pi","halogen_bonds","metal_coord_bonds","metal_outer_bonds","covalent_bonds","disulfides","steric_clashes","helical_prolines","proline_warning","f_apolar","elec_density_1000A2","mean_w_intf","lig_burial_pct","pocket_quality","rna_specificity_idx","ternary_partners","cooperativity_balance","top_hotspot","top_hotspot_score","incomplete_atoms_warning"];
       const aliasMap = { loci_a: "lociA", loci_b: "lociB", conf_contacts: "confContactCount" };
       const escCell = (v) => {
         const s = String(v ?? "");
@@ -5348,6 +5383,7 @@
         const jac = computeEnsembleJaccardJS(ALL_RESULTS, r.chain_pair);
         const qVerdict = computeQuadSignalVerdictJS(Number(r.UIS || 0), r.ipsae ?? null, r.pdockq2 ?? null, jac ? jac.meanJ : null, r.mode);
         rows.push(cols.map(c => {
+          if (c === "model_version") return escCell(typeof MODEL_VERSION !== "undefined" ? MODEL_VERSION : "UniPPI-v2.0");
           if (c === "LIS" && r.mode !== "MODE_A_PRED_FULL") return "NA";
           if (c === "ipTM" && r.mode !== "MODE_A_PRED_FULL" && !r.hasJsonIptm) return "NA";
           if ((c === "ipsae" || c === "pdockq2") && (r[c] === null || r[c] === undefined)) return "NA";
