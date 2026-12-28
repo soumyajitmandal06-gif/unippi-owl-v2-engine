@@ -43,8 +43,24 @@ STANDARD_AA = {
 MODIFIED_AA_MAP = {
     "SEP": "SER", "TPO": "THR", "PTR": "TYR", "MSE": "MET",
     "CSO": "CYS", "HIP": "HIS", "HID": "HIS", "HIE": "HIS",
-    "MLY": "LYS", "M3L": "LYS", "ALY": "LYS", "HYP": "PRO", "TYS": "TYR", "CSD": "CYS", "CME": "CYS", "OCS": "CYS", "CAS": "CYS", "CSS": "CYS", "SEC": "CYS", "KCX": "LYS", "LLP": "LYS", "PYL": "LYS", "PCA": "GLU", "CGU": "GLU", "FME": "MET", "M3R": "ARG", "SNN": "ASN"
+    "MLY": "LYS", "M3L": "LYS", "ALY": "LYS", "HYP": "PRO", "TYS": "TYR", "CSD": "CYS", "CME": "CYS", "OCS": "CYS", "CAS": "CYS", "CSS": "CYS", "SEC": "CYS", "CAF": "CYS", "SCY": "CYS", "SNC": "CYS", "SCH": "CYS", "KCX": "LYS", "LLP": "LYS", "PYL": "LYS", "PCA": "GLU", "CGU": "GLU", "FME": "MET", "M3R": "ARG", "SNN": "ASN", "ACE": "ALA", "NME": "ALA", "NH2": "ALA"
 }
+
+LIPID_DETERGENT_EXCLUDED_GLUE = {
+    "CLR", "CHOL", "Y01", "OLC", "OLA", "OLB", "PLM", "MYR", "STE", "LMT", "DMU",
+    "BOG", "BNG", "NGZ", "OGG", "C8E", "C10", "LDA", "LDAO", "SDS", "POPE", "POPC",
+    "DOPC", "DPPC", "DMPC", "CDL", "PGV", "P6G", "PE4", "PGE", "PEG", "1PE", "2PE",
+    "PG4", "F09", "NAG", "MAN", "BMA", "FUC", "SIA", "NDG", "GLC", "GAL", "SUC", "TRE", "MAL"
+}
+
+def _safe_float_core(val, default=None):
+    if val is None:
+        return default
+    try:
+        v = float(val)
+        return v if math.isfinite(v) else default
+    except (TypeError, ValueError):
+        return default
 
 NUCLEOTIDES = {
     "A", "C", "G", "U", "DA", "DC", "DG", "DT", "ADE", "CYT", "GUA", "THY", "URA"
@@ -202,6 +218,9 @@ class Residue:
 
     @property
     def entity_type(self) -> str:
+        forced = getattr(self, "_forced_entity_type", None)
+        if forced:
+            return forced
         cname = self.canonical_name
         if cname in STANDARD_AA:
             return "PROTEIN"
@@ -309,8 +328,10 @@ def parse_pdb_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                     x = float(line[30:38].strip())
                     y = float(line[38:46].strip())
                     z = float(line[46:54].strip())
-                    occ = float(line[54:60].strip() or 1.0)
-                    bfac = float(line[60:66].strip() or 0.0)
+                    if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                        continue
+                    occ = _safe_float_core(line[54:60].strip() or 1.0, 1.0)
+                    bfac = _safe_float_core(line[60:66].strip() or 0.0, 0.0)
                     raw_el = line[76:78].strip() if len(line) >= 78 else ""
                     element = infer_element(name, raw_el, res_name)
                     if element == "H":
@@ -387,10 +408,12 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                 x = float(row["Cartn_x"])
                 y = float(row["Cartn_y"])
                 z = float(row["Cartn_z"])
+                if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                    continue
                 occ_str = row.get("occupancy", "1.0")
-                occ = float(occ_str) if occ_str not in (".", "?") else 1.0
+                occ = _safe_float_core(occ_str, 1.0) if occ_str not in (".", "?") else 1.0
                 bfac_str = row.get("B_iso_or_equiv", "0.0")
-                bfac = float(bfac_str) if bfac_str not in (".", "?") else 0.0
+                bfac = _safe_float_core(bfac_str, 0.0) if bfac_str not in (".", "?") else 0.0
                 raw_el = row.get("type_symbol", "")
                 element = infer_element(name, raw_el, res_name)
                 if element == "H":
@@ -430,12 +453,33 @@ def build_residues(atoms: List[Atom], auto_split_monomer: bool = True) -> Tuple[
         poly_res = [r for r in rlist if r.entity_type in ("PROTEIN", "NUCLEIC")]
         het_res = [r for r in rlist if r.entity_type in ("LIGAND", "ION")]
         if poly_res and het_res:
-            chains[cid] = poly_res
+            poly_type = poly_res[0].entity_type
+            poly_atoms_xyz = [(a.x, a.y, a.z) for pr in poly_res for a in pr.atoms]
+            kept_poly = list(poly_res)
+            detached_het = []
             for hr in het_res:
                 if hr.res_name in CRYSTAL_BUFFER_JUNK:
                     continue
                 if hr.entity_type == "ION" and hr.res_name not in CATALYTIC_METALS:
                     continue
+                is_cov_attached = False
+                if hr.entity_type == "LIGAND" and hr.res_name not in LIPID_DETERGENT_EXCLUDED_GLUE:
+                    for ha in hr.atoms:
+                        hx, hy, hz = ha.x, ha.y, ha.z
+                        for px, py, pz in poly_atoms_xyz:
+                            dx = hx - px; dy = hy - py; dz = hz - pz
+                            if (dx*dx + dy*dy + dz*dz) <= 3.4225:  # 1.85 A covalent bond threshold
+                                is_cov_attached = True
+                                break
+                        if is_cov_attached:
+                            break
+                if is_cov_attached:
+                    hr._forced_entity_type = poly_type
+                    kept_poly.append(hr)
+                else:
+                    detached_het.append(hr)
+            chains[cid] = kept_poly
+            for hr in detached_het:
                 new_cid = f"{cid}_{hr.res_name}{hr.res_seq}"
                 _set_residue_chain(hr, new_cid)
                 chains.setdefault(new_cid, []).append(hr)
@@ -523,38 +567,51 @@ def parse_companion_json(struct_path: str, ordered_residues: List[Residue]) -> D
         if not isinstance(data, dict):
             continue
 
-        if "iptm" in data and data["iptm"] is not None:
-            conf_data["iptm"] = float(data["iptm"])
+        def _clamp_pae(v, default=15.0):
+            fv = _safe_float_core(v, None)
+            return default if fv is None else max(0.0, min(31.75, fv))
+        _iv = _safe_float_core(data.get("iptm"), None)
+        if _iv is not None:
+            conf_data["iptm"] = max(0.0, min(1.0, _iv))
             conf_data["has_json"] = True
-        if "ptm" in data and data["ptm"] is not None:
-            conf_data["ptm"] = float(data["ptm"])
+        _pv = _safe_float_core(data.get("ptm"), None)
+        if _pv is not None:
+            conf_data["ptm"] = max(0.0, min(1.0, _pv))
             conf_data["has_json"] = True
-        if "ranking_score" in data and data["ranking_score"] is not None:
-            conf_data["ranking_score"] = float(data["ranking_score"])
-        if "complex_iptm" in data and data["complex_iptm"] is not None and conf_data["iptm"] is None:
-            conf_data["iptm"] = float(data["complex_iptm"])
+        _rv = _safe_float_core(data.get("ranking_score"), None)
+        if _rv is not None:
+            conf_data["ranking_score"] = _rv
+        _civ = _safe_float_core(data.get("complex_iptm"), None)
+        if _civ is not None and conf_data["iptm"] is None:
+            conf_data["iptm"] = max(0.0, min(1.0, _civ))
             conf_data["has_json"] = True
         if "chain_pair_iptm" in data and isinstance(data["chain_pair_iptm"], list):
             conf_data["chain_pair_iptm"] = data["chain_pair_iptm"]
         elif "pair_chains_iptm" in data and isinstance(data["pair_chains_iptm"], dict):
             _pc = data["pair_chains_iptm"]
             _ks = sorted(_pc.keys(), key=lambda x: int(x) if str(x).isdigit() else str(x))
-            conf_data["chain_pair_iptm"] = [[float(_pc[r].get(c, 0.0)) for c in _ks] for r in _ks]
+            conf_data["chain_pair_iptm"] = [[_safe_float_core(_pc[r].get(c, 0.0), 0.0) for c in _ks] for r in _ks]
 
         raw_pae = data.get("pae", data.get("predicted_aligned_error", data.get("token_pair_pae", None)))
-        if raw_pae is not None and isinstance(raw_pae, list) and len(raw_pae) > 0:
+        if raw_pae is not None and isinstance(raw_pae, list) and len(raw_pae) > 0 and isinstance(raw_pae[0], list):
             n_res = len(ordered_residues)
             n_tok = len(raw_pae)
 
             if n_tok == n_res and len(raw_pae[0]) == n_res:
-                conf_data["res_pae_matrix"] = raw_pae
+                conf_data["res_pae_matrix"] = [
+                    [_clamp_pae(raw_pae[i][j]) if (isinstance(raw_pae[i], list) and j < len(raw_pae[i])) else 15.0 for j in range(n_res)]
+                    for i in range(n_res)
+                ]
                 conf_data["has_json"] = True
             elif "token_chain_ids" in data and "token_res_ids" in data:
                 t_chains = data["token_chain_ids"]
                 t_res = data["token_res_ids"]
                 key_to_toks: Dict[Tuple[str, int], List[int]] = {}
                 for tidx, (tc, tr) in enumerate(zip(t_chains, t_res)):
-                    k = (str(tc), int(tr))
+                    try:
+                        k = (str(tc), int(tr))
+                    except (TypeError, ValueError):
+                        continue
                     key_to_toks.setdefault(k, []).append(min(n_tok - 1, tidx))
 
                 res_tok_lists: List[List[int]] = [
@@ -569,9 +626,9 @@ def parse_companion_json(struct_path: str, ordered_residues: List[Residue]) -> D
                     if not li:
                         aligned_pae.append([15.0] * len(res_tok_lists))
                     elif len(li) == 1:
-                        row_i = raw_pae[li[0]]
+                        row_i = raw_pae[li[0]] if isinstance(raw_pae[li[0]], list) else []
                         aligned_pae.append([
-                            (float(row_i[lj[0]]) if len(lj) == 1 else (sum(float(row_i[t]) for t in lj) / len(lj) if lj else 15.0))
+                            (_clamp_pae(row_i[lj[0]]) if (len(lj) == 1 and lj[0] < len(row_i)) else (sum(_clamp_pae(row_i[t]) if t < len(row_i) else 15.0 for t in lj) / len(lj) if lj else 15.0))
                             for lj in res_tok_lists
                         ])
                     else:
@@ -580,7 +637,7 @@ def parse_companion_json(struct_path: str, ordered_residues: List[Residue]) -> D
                             if not lj:
                                 row_out.append(15.0)
                             else:
-                                vals = [float(raw_pae[ti][tj]) for ti in li for tj in lj]
+                                vals = [_clamp_pae(raw_pae[ti][tj]) if (isinstance(raw_pae[ti], list) and tj < len(raw_pae[ti])) else 15.0 for ti in li for tj in lj]
                                 row_out.append(sum(vals) / len(vals))
                         aligned_pae.append(row_out)
                 conf_data["res_pae_matrix"] = aligned_pae
@@ -625,6 +682,66 @@ def generate_golden_spiral_sphere(n_points: int = 64) -> List[Vec3]:
 
 UNIT_SPHERE_64 = generate_golden_spiral_sphere(64)
 
+def _compute_pca_frame_3x3(coords: List[Vec3]) -> Tuple[Vec3, Vec3, Vec3]:
+    """Deterministic right-handed orthonormal PCA frame for SE(3)-invariant SASA sampling."""
+    n = len(coords)
+    if n < 3:
+        return ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    mx = sum(c[0] for c in coords) / n
+    my = sum(c[1] for c in coords) / n
+    mz = sum(c[2] for c in coords) / n
+    a = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+    for x, y, z in coords:
+        dx = x - mx; dy = y - my; dz = z - mz
+        a[0][0] += dx * dx; a[0][1] += dx * dy; a[0][2] += dx * dz
+        a[1][1] += dy * dy; a[1][2] += dy * dz; a[2][2] += dz * dz
+    a[1][0] = a[0][1]; a[2][0] = a[0][2]; a[2][1] = a[1][2]
+    v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    for _ in range(25):
+        p, q, mx_off = 0, 1, abs(a[0][1])
+        if abs(a[0][2]) > mx_off:
+            p, q, mx_off = 0, 2, abs(a[0][2])
+        if abs(a[1][2]) > mx_off:
+            p, q, mx_off = 1, 2, abs(a[1][2])
+        if mx_off < 1e-12:
+            break
+        diff = a[q][q] - a[p][p]
+        if abs(diff) < 1e-15:
+            theta = math.pi / 4.0
+        else:
+            theta = 0.5 * math.atan2(2.0 * a[p][q], diff)
+        c_t, s_t = math.cos(theta), math.sin(theta)
+        app, aqq, apq = a[p][p], a[q][q], a[p][q]
+        a[p][p] = c_t * c_t * app - 2.0 * s_t * c_t * apq + s_t * s_t * aqq
+        a[q][q] = s_t * s_t * app + 2.0 * s_t * c_t * apq + c_t * c_t * aqq
+        a[p][q] = a[q][p] = 0.0
+        r = 3 - p - q
+        arp, arq = a[r][p], a[r][q]
+        a[r][p] = a[p][r] = c_t * arp - s_t * arq
+        a[r][q] = a[q][r] = s_t * arp + c_t * arq
+        for k in range(3):
+            vkp, vkq = v[k][p], v[k][q]
+            v[k][p] = c_t * vkp - s_t * vkq
+            v[k][q] = s_t * vkp + c_t * vkq
+    order = sorted((0, 1, 2), key=lambda idx: a[idx][idx], reverse=True)
+    # Require well-separated eigenvalues for stable sign disambiguation
+    e0, e1, e2 = a[order[0]][order[0]], a[order[1]][order[1]], a[order[2]][order[2]]
+    if e0 <= 1e-9 or (e0 - e1) <= 1e-6 * e0 or (e1 - e2) <= 1e-6 * e0:
+        return ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    cols = [[v[0][idx], v[1][idx], v[2][idx]] for idx in order]
+    for ci in (0, 1):
+        vx, vy, vz = cols[ci]
+        skew = 0.0
+        for x, y, z in coords:
+            proj = (x - mx) * vx + (y - my) * vy + (z - mz) * vz
+            skew += proj * proj * proj
+        if skew < 0.0:
+            cols[ci] = [-vx, -vy, -vz]
+    # Enforce right-handedness: e2 = e0 x e1
+    c0, c1 = cols[0], cols[1]
+    c2 = [c0[1]*c1[2] - c0[2]*c1[1], c0[2]*c1[0] - c0[0]*c1[2], c0[0]*c1[1] - c0[1]*c1[0]]
+    return ((c0[0], c0[1], c0[2]), (c1[0], c1[1], c1[2]), (c2[0], c2[1], c2[2]))
+
 def compute_residue_sasa(residues: List[Residue]) -> Dict[Tuple[str, int, str], float]:
     all_coords: List[Vec3] = []
     all_radii: List[float] = []
@@ -650,7 +767,12 @@ def compute_residue_sasa(residues: List[Residue]) -> Dict[Tuple[str, int, str], 
         voxels.append(vk)
         grid.setdefault(vk, []).append(idx)
 
-    n_sphere = len(UNIT_SPHERE_64)
+    b0, b1, b2 = _compute_pca_frame_3x3(all_coords)
+    rot_sphere = [
+        (ux*b0[0] + uy*b1[0] + uz*b2[0], ux*b0[1] + uy*b1[1] + uz*b2[1], ux*b0[2] + uy*b1[2] + uz*b2[2])
+        for ux, uy, uz in UNIT_SPHERE_64
+    ]
+    n_sphere = len(rot_sphere)
     four_pi_over_n = (4.0 * math.pi) / n_sphere
 
     for i in range(n_atoms):
@@ -675,7 +797,7 @@ def compute_residue_sasa(residues: List[Residue]) -> Dict[Tuple[str, int, str], 
             continue
 
         exposed_count = 0
-        for ux, uy, uz in UNIT_SPHERE_64:
+        for ux, uy, uz in rot_sphere:
             px = cx + ri * ux
             py = cy + ri * uy
             pz = cz + ri * uz
@@ -1450,7 +1572,8 @@ def analyze_interface_pair(
         if pae_mat is not None:
             ia = res_to_global_idx[ra.key]
             ib = res_to_global_idx[rb.key]
-            mean_pae = 0.5 * (float(pae_mat[ia][ib]) + float(pae_mat[ib][ia]))
+            _p1 = _safe_float_core(pae_mat[ia][ib], 15.0); _p2 = _safe_float_core(pae_mat[ib][ia], 15.0)
+            mean_pae = max(0.0, 0.5 * (max(0.0, _p1) + max(0.0, _p2)))
             excess_pae = max(0.0, mean_pae - 3.5)
             w = ca * cb * math.exp(-excess_pae / lambda_pae)
             return w, mean_pae
@@ -1566,7 +1689,7 @@ def analyze_interface_pair(
                         pair_sb_cnt += (2 if sb_eff >= 1.40 else 1)
                         continue
 
-                    if d <= 3.5 and not ((qpa >= 0.5 and qpb >= 0.5) or (qna >= 0.5 and qnb >= 0.5)):
+                    if 2.2 <= d <= 3.5 and not ((qpa >= 0.5 and qpb >= 0.5) or (qna >= 0.5 and qnb >= 0.5)):
                         if is_valid_hbond_pair(ra, atom_a, rb, atom_b, lig_ani_a, lig_cat_a, lig_ani_b, lig_cat_b):
                             pair_hb += 1
                             if is_nucleic_pair:
@@ -2673,6 +2796,8 @@ def process_structure_file(
             if not lc_res or lc_res[0].entity_type not in ("LIGAND", "ION"):
                 continue
             is_lig_c = (lc_res[0].entity_type == "LIGAND")
+            if is_lig_c and lc_res[0].res_name in LIPID_DETERGENT_EXCLUDED_GLUE:
+                continue
             partner_hits = []
             for rrec in results:
                 cp = rrec["chain_pair"].split("-")
@@ -2683,7 +2808,7 @@ def process_structure_file(
                     continue
                 o_type = chains[other][0].entity_type
                 if is_lig_c:
-                    if o_type in ("PROTEIN", "NUCLEIC") and rrec.get("lig_burial_pct", 0.0) >= 12.0 and rrec.get("conf_contacts", 0) >= 1:
+                    if o_type in ("PROTEIN", "NUCLEIC") and rrec.get("lig_burial_pct", 0.0) >= 12.0 and rrec.get("conf_contacts", 0) >= 1 and rrec.get("covalent_bonds", 0) == 0:
                         partner_hits.append((other, rrec.get("lig_burial_pct", 0.0), 0, 0))
                 else:
                     _mc_in = rrec.get("metal_coord_bonds", 0)

@@ -75,11 +75,30 @@ for (const item of cfg.items) {
       if (rec && (rec.contacts.length > 0 || rec.BSA_A2 > 1.0)) recs.push(rec);
     }
   }
+  const duplexUnits = cIds.length >= 3 ? detectNucleicDuplexUnitsJS(chains) : [];
+  if (duplexUnits.length) {
+    for (const dUnit of duplexUnits) {
+      const compIdD = dUnit.join("+");
+      const resD = dUnit.flatMap(dc => chains[dc]);
+      const sasaDFree = computeResidueSASA(resD);
+      for (const pc of cIds) {
+        if (dUnit.includes(pc)) continue;
+        const pType = (chains[pc] && chains[pc].length ? chains[pc][0].entityType : "");
+        if (pType === "ION") continue;
+        const hasProx = chains[pc].some(ra => resD.some(rb => dist3(ra.centroid, rb.centroid) <= 16.0));
+        if (!hasProx) continue;
+        const sasaDComp = computeResidueSASA([...chains[pc], ...resD]);
+        const dRec = analyzePairJS(stem, pc, compIdD, chains[pc], resD, ordered, resToIdx, mode, confData, sasaDComp, sasaFree[pc], sasaDFree, 298.15, 8.0, false);
+        if (dRec && (dRec.contacts.length > 0 || dRec.BSA_A2 > 1.0)) recs.push(dRec);
+      }
+    }
+  }
   for (const lc of cIds) {
     const lcRes = chains[lc];
     const cType = (lcRes && lcRes.length ? lcRes[0].entityType : '');
     const isLigC = (cType === 'LIGAND'), isIonC = (cType === 'ION');
     if (!isLigC && !isIonC) continue;
+    if (isLigC && LIPID_DETERGENT_EXCLUDED_GLUE.has(lcRes[0].resName)) continue;
     const partnerHits = [];
     for (const oc of cIds) {
       if (oc === lc) continue;
@@ -90,8 +109,8 @@ for (const item of cfg.items) {
       if (!rrec) continue;
       const mcIn = rrec.metal_coord_bonds || 0, mcOut = rrec.metal_outer_bonds || 0;
       const burial = rrec.lig_burial_pct || 0;
-      if (isLigC && burial >= 10.0) partnerHits.push([oc, burial, mcIn, mcOut]);
-      else if (isIonC && (mcIn >= 1 || mcOut >= 1)) partnerHits.push([oc, mcIn * 10 + mcOut, mcIn, mcOut]);
+      if (isLigC && burial >= 12.0 && (rrec.confContactCount || 0) >= 1 && (rrec.covalent_bonds || 0) === 0) partnerHits.push([oc, burial, mcIn, mcOut]);
+      else if (isIonC && (mcIn >= 1 || mcOut >= 2)) partnerHits.push([oc, mcIn + 0.50 * mcOut, mcIn, mcOut]);
     }
     if ((isLigC && partnerHits.length >= 2) || (isIonC && partnerHits.length >= 2 && partnerHits.some(h => h[2] >= 1))) {
       partnerHits.sort((a,b) => b[1] - a[1]);

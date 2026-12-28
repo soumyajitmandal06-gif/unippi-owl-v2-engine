@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-UniPPI-OWL v2.0 — Tier-1 Biophysical Upgrade Modules (Master-Audit Verified)
+UniPPI-OWL v2.0 — Tier-1 Biophysical Upgrade Modules (v2.0.5 Forensic-Audit Hardened)
 1. Confidence-Calibrated In-Silico Alanine Scanning (exact per-channel energy + weight/PAE flags)
 2. Multi-Seed AF3 Ensemble Contact-Jaccard Stability (model_0..model_4)
 3. Molecular Glue Ternary Bridge Cooperativity Audit (dG_ternary - dG_binary)
-4. Cooperative Oligomeric RNA Avidity (true RNA-chain grouping + noise filter)
-5. Large-Ligand Torsional Entropy (H_rot) & Metal Coordination Geometry
+4. Cooperative Oligomeric RNA Avidity (per-complex_id true RNA-chain grouping + subunit deduplication)
+5. Large-Ligand & Ternary-Glue Torsional Entropy (H_rot) & Metal Coordination Geometry
 """
 from __future__ import annotations
 import math
@@ -33,10 +33,12 @@ def _safe_opt_float(val: Any) -> float | None:
     except (TypeError, ValueError):
         return None
 
+
 MUTABLE_AA = {
-    "ARG","ASN","ASP","CYS","GLN","GLU","HIS","ILE","LEU","LYS",
-    "MET","PHE","PRO","SER","THR","TRP","TYR","VAL"
+    "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "HIS", "ILE", "LEU", "LYS",
+    "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL"
 }
+
 
 def _contact_energy_kcal(c: Dict[str, Any]) -> Tuple[float, List[str]]:
     """Compute exact per-contact energy from UniPPI numeric channel counts."""
@@ -47,7 +49,7 @@ def _contact_energy_kcal(c: Dict[str, Any]) -> Tuple[float, List[str]]:
     hp = float(c.get("hp", 0) or 0)
     xb = float(c.get("xb") if c.get("xb") is not None else (c.get("x_bond") or 0))
     mcoord = float(c.get("mcoord") if c.get("mcoord") is not None else (c.get("metal_coord") or 0))
-    e = 1.60*sb + 0.75*hb + 1.10*pi + 1.25*catpi + 0.45*hp + 0.85*xb + 2.10*mcoord
+    e = 1.60 * sb + 0.75 * hb + 1.10 * pi + 1.25 * catpi + 0.45 * hp + 0.85 * xb + 2.10 * mcoord
     tags = []
     if sb: tags.append("SB")
     if hb: tags.append("HB")
@@ -75,6 +77,8 @@ def compute_alanine_hotspots(pair_record: Dict[str, Any], top_n: int = 15) -> Li
         w_conf = max(0.0, min(1.0, _safe_float(raw_w, 1.0)))
         pae = c.get("pae") if c.get("pae") is not None else c.get("pae_A")
         pae_val = _safe_opt_float(pae)
+        if pae_val is not None and pae_val < 0.0:
+            pae_val = 0.0
 
         for side in ("A", "B"):
             raw_lbl = c.get(f"res_{side.lower()}") or c.get(f"res{side}")
@@ -144,11 +148,11 @@ def compute_ensemble_jaccard(model_records: List[Dict[str, Any]], chain_pair: st
     if n < 2:
         return {"chain_pair": chain_pair, "n_models": n, "mean_jaccard": None, "min_jaccard": None,
                 "core_conserved_contacts": len(seed_sets[0][1]) if n == 1 else 0, "stability_tier": "SINGLE_MODEL",
-                "uis_mean": round(sum(uis_vals)/len(uis_vals), 4) if uis_vals else None,
-                "dg_mean": round(sum(dg_vals)/len(dg_vals), 2) if dg_vals else None}
+                "uis_mean": round(sum(uis_vals) / len(uis_vals), 4) if uis_vals else None,
+                "dg_mean": round(sum(dg_vals) / len(dg_vals), 2) if dg_vals else None}
     jacs = []
     for i in range(n):
-        for j in range(i+1, n):
+        for j in range(i + 1, n):
             u = len(seed_sets[i][1] | seed_sets[j][1])
             jacs.append(len(seed_sets[i][1] & seed_sets[j][1]) / u if u else 0.0)
     counts = Counter(k for _, s in seed_sets for k in s)
@@ -158,8 +162,8 @@ def compute_ensemble_jaccard(model_records: List[Dict[str, Any]], chain_pair: st
     tier = "CONSERVED_INTERFACE" if mean_j >= 0.65 else ("MODERATE_FLEXIBILITY" if mean_j >= 0.35 else "UNSTABLE_ENSEMBLE")
     return {"chain_pair": chain_pair, "n_models": n, "mean_jaccard": round(mean_j, 4), "min_jaccard": round(min(jacs), 4),
             "core_conserved_contacts": core, "stability_tier": tier,
-            "uis_mean": round(sum(uis_vals)/len(uis_vals), 4) if uis_vals else None,
-            "dg_mean": round(sum(dg_vals)/len(dg_vals), 2) if dg_vals else None}
+            "uis_mean": round(sum(uis_vals) / len(uis_vals), 4) if uis_vals else None,
+            "dg_mean": round(sum(dg_vals) / len(dg_vals), 2) if dg_vals else None}
 
 
 def audit_ternary_glue_cooperativity(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -193,9 +197,12 @@ def audit_ternary_glue_cooperativity(records: List[Dict[str, Any]]) -> List[Dict
         best_bin_lig = min(cand)
         gain = round(dg_tern - best_bin_lig, 2)
         hb_glue = int(_safe_float(r.get("h_bonds"), 0.0))
+        pair_a_lbl = bin_a.get("chain_pair") if bin_a and bin_a.get("chain_pair") else f"{p1}-{lig}"
+        pair_b_lbl = bin_b.get("chain_pair") if bin_b and bin_b.get("chain_pair") else f"{p2}-{lig}"
         audits.append({
+            "complex_id": cid,
             "ternary_pair": cp,
-            "binary_partner_pairs": [f"{p1}-{lig}", f"{p2}-{lig}"],
+            "binary_partner_pairs": [pair_a_lbl, pair_b_lbl],
             "dG_ternary_kcal": round(dg_tern, 2),
             "dG_binary_partner_a_kcal": round(dg_a, 2) if dg_a is not None else None,
             "dG_binary_partner_b_kcal": round(dg_b, 2) if dg_b is not None else None,
@@ -208,73 +215,113 @@ def audit_ternary_glue_cooperativity(records: List[Dict[str, Any]]) -> List[Dict
 
 
 def score_oligomeric_rna_avidity(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Group strictly by true RNA chain (unit=='nt') and filter out crystal noise (UIS < 0.30 or dG > -2.0)."""
-    by_rna: Dict[str, List[Dict[str, Any]]] = {}
+    """
+    Group strictly by (complex_id, true RNA chain) and deduplicate protein partner chains
+    so multi-seed AF3 ensembles of a monomer Protein-RNA complex are never misclassified as oligomers.
+    """
+    by_model_rna: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = {}
     for r in records:
-        if r.get("modality") != "PROTEIN-RNA": continue
-        if _safe_float(r.get("UIS"), 0.0) < 0.30 or _safe_float(r.get("dG_uni_kcal"), 0.0) > -2.0: continue
+        if r.get("modality") != "PROTEIN-RNA":
+            continue
+        if _safe_float(r.get("UIS"), 0.0) < 0.30 or _safe_float(r.get("dG_uni_kcal"), 0.0) > -2.0:
+            continue
         cp = str(r.get("chain_pair") or "")
-        if "-" not in cp or "+" in cp: continue
+        if "-" not in cp or "+" in cp:
+            continue
         cA, cB = cp.split("-", 1)
         uA = str(r.get("unit_a") or r.get("unitA") or "").lower()
         uB = str(r.get("unit_b") or r.get("unitB") or "").lower()
-        rna_c = cA if uA == "nt" else (cB if uB == "nt" else None)
-        if not rna_c: continue
-        by_rna.setdefault(rna_c, []).append(r)
+        if uA == "nt" and uB != "nt":
+            rna_c, prot_c = cA, cB
+        elif uB == "nt" and uA != "nt":
+            rna_c, prot_c = cB, cA
+        else:
+            continue
+        cid = str(r.get("complex_id") or "default")
+        slot = by_model_rna.setdefault((cid, rna_c), {})
+        # Keep the strongest record per unique protein subunit within the same complex_id
+        if prot_c not in slot or _safe_float(r.get("dG_uni_kcal"), 0.0) < _safe_float(slot[prot_c].get("dG_uni_kcal"), 0.0):
+            slot[prot_c] = r
 
     oligomers = []
-    for rna_c, sub_recs in by_rna.items():
-        if len(sub_recs) < 2: continue
-        sub_recs = sorted(sub_recs, key=lambda x: _safe_float(x.get("dG_uni_kcal"), 0.0))
+    for (cid, rna_c), prot_map in by_model_rna.items():
+        if len(prot_map) < 2:
+            continue
+        sub_recs = sorted(prot_map.values(), key=lambda x: _safe_float(x.get("dG_uni_kcal"), 0.0))
         dgs = [_safe_float(x.get("dG_uni_kcal"), 0.0) for x in sub_recs]
         bsas = [_safe_float(x.get("BSA_A2"), 0.0) for x in sub_recs]
         dg_coop = dgs[0] + sum(0.55 * min(0.0, d) for d in dgs[1:]) - 0.85 * math.log(len(sub_recs))
-        oligomers.append({"rna_chain": rna_c, "n_protein_subunits": len(sub_recs),
-                          "subunit_pairs": [x.get("chain_pair") for x in sub_recs],
-                          "best_monomer_dG_kcal": round(dgs[0], 2),
-                          "cooperative_avidity_dG_kcal": round(dg_coop, 2),
-                          "total_bsa_A2": round(sum(bsas), 1)})
+        oligomers.append({
+            "complex_id": cid,
+            "rna_chain": rna_c,
+            "n_protein_subunits": len(sub_recs),
+            "subunit_pairs": [x.get("chain_pair") for x in sub_recs],
+            "best_monomer_dG_kcal": round(dgs[0], 2),
+            "cooperative_avidity_dG_kcal": round(dg_coop, 2),
+            "total_bsa_A2": round(sum(bsas), 1),
+        })
     return oligomers
 
 
 def estimate_ligand_torsional_penalty(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     out = []
     for r in records:
-        mod = str(r.get("modality") or "")
-        if "LIGAND" not in mod and "METAL" not in mod and "ION" not in mod: continue
+        mod = str(r.get("modality") or "").upper()
+        if not any(k in mod for k in ("LIGAND", "METAL", "ION", "TERNARY", "GLUE")):
+            continue
         dg_v1 = _safe_float(r.get("dG_uni_kcal"), 0.0)
         ha = int(r.get("lig_heavy_atoms") or 0)
         est_rot = max(0, int(round(0.22 * max(0, ha - 8)))) if ha > 20 else 0
         h_rot = round(0.10 * max(0, est_rot - 6), 2) if ha >= 50 else 0.0
         mb = int(r.get("metal_coord_bonds") or 0)
         geom = "OCTAHEDRAL_LIKE" if mb >= 6 else ("TETRAHEDRAL_LIKE" if mb >= 4 else ("UNDER_COORDINATED" if mb >= 1 else "NONE"))
-        out.append({"chain_pair": r.get("chain_pair"), "modality": mod, "heavy_atoms": ha,
-                    "est_rotatable_bonds": est_rot, "torsional_penalty_kcal": h_rot,
-                    "dG_v1_kcal": round(dg_v1, 2), "dG_v2_adjusted_kcal": round(dg_v1 + h_rot, 2),
-                    "metal_coord_bonds": mb, "metal_geometry_tier": geom})
+        out.append({
+            "complex_id": r.get("complex_id"),
+            "chain_pair": r.get("chain_pair"),
+            "modality": mod,
+            "heavy_atoms": ha,
+            "est_rotatable_bonds": est_rot,
+            "torsional_penalty_kcal": h_rot,
+            "dG_v1_kcal": round(dg_v1, 2),
+            "dG_v2_adjusted_kcal": round(dg_v1 + h_rot, 2),
+            "metal_coord_bonds": mb,
+            "metal_geometry_tier": geom,
+        })
     return out
 
 
 def compute_ipsae_from_pae_matrix(pae_mat, idx_a: List[int], idx_b: List[int], pae_cutoff: float = 10.0) -> float | None:
     """
     Dunbrack (2025/2026) ipSAE computed directly on the residue-aligned PAE matrix:
-      ipSAE(A->B) = max_{i in A} mean_{j in B, PAE_ij < cutoff} [ 1 / (1 + (PAE_ij / d0(n_i))^2) ]
+      ipSAE(A->B) = max_{i in A} mean_{j in B, 0 <= PAE_ij < cutoff} [ 1 / (1 + (PAE_ij / d0(n_i))^2) ]
       d0(L) = max(1.0, 1.24 * (max(L, 27) - 15)^(1/3) - 1.8)
-    Returns max(ipSAE(A->B), ipSAE(B->A)), or None if no PAE matrix is present.
+    Validates index bounds strictly and returns None if no valid non-negative PAE entries exist.
     """
     if pae_mat is None or not idx_a or not idx_b:
         return None
     n_pae = len(pae_mat)
-    ia = [i for i in idx_a if 0 <= i < n_pae]
-    ib = [j for j in idx_b if 0 <= j < n_pae]
-    if not ia or not ib:
+    if n_pae == 0:
         return None
+    if any((not isinstance(i, int)) or i < 0 or i >= n_pae for i in idx_a) or any((not isinstance(j, int)) or j < 0 or j >= n_pae for j in idx_b):
+        raise ValueError(f"PAE index out of bounds for {n_pae}x{n_pae} matrix")
 
     def _directed(src, dst):
         best = 0.0
+        any_valid_pae = False
         for i in src:
             row = pae_mat[i]
-            vals = [v for j in dst if 0 <= j < len(row) for v in [_safe_opt_float(row[j])] if v is not None and 0.0 <= v < pae_cutoff]
+            if not isinstance(row, (list, tuple)):
+                continue
+            vals = []
+            for j in dst:
+                if j >= len(row):
+                    raise ValueError(f"PAE column index {j} out of bounds for row {i} (len={len(row)})")
+                v = _safe_opt_float(row[j])
+                if v is None or v < 0.0:
+                    continue
+                any_valid_pae = True
+                if v < pae_cutoff:
+                    vals.append(v)
             nv = len(vals)
             if nv == 0:
                 continue
@@ -282,9 +329,13 @@ def compute_ipsae_from_pae_matrix(pae_mat, idx_a: List[int], idx_b: List[int], p
             sc = sum(1.0 / (1.0 + (v / d0) ** 2) for v in vals) / nv
             if sc > best:
                 best = sc
-        return best
+        return best, any_valid_pae
 
-    return round(max(_directed(ia, ib), _directed(ib, ia)), 4)
+    b1, ok1 = _directed(idx_a, idx_b)
+    b2, ok2 = _directed(idx_b, idx_a)
+    if not (ok1 or ok2):
+        return None
+    return round(max(b1, b2), 4)
 
 
 def compute_quad_signal_verdict(

@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """
-UniPPI-OWL v2.0 CLI — Two-Tier Biophysical Auditing Engine (Tier 1 Local)
-Wraps frozen unippi_v1_core.py and appends all 5 Tier-1 v2.0 modules:
-  1. Confidence-Calibrated Alanine-Scanning Hotspots
+UniPPI-OWL v2.0 CLI — Two-Tier Biophysical Auditing Engine (Tier 1 Local, v2.0.5 Hardened)
+Wraps unippi_v1_core.py and appends all 5 Tier-1 v2.0 modules:
+  1. Confidence-Calibrated Alanine-Scanning Hotspots (globally ranked)
   2. Multi-Seed AF3 Ensemble Contact-Jaccard Stability
   3. Molecular Glue Ternary Bridge Cooperativity
-  4. Cooperative Oligomeric RNA Avidity
-  5. Large-Ligand Torsional Entropy (H_rot) & Metal Coordination Geometry
+  4. Cooperative Oligomeric RNA Avidity (per-complex_id)
+  5. Large-Ligand & Ternary-Glue Torsional Entropy (H_rot) & Metal Coordination Geometry
 """
 import argparse
 import csv
 import json
 import os
 import shutil
-import tempfile
+import sys
 from pathlib import Path
 
 import unippi_v1_core as v1
@@ -31,7 +31,23 @@ from v2_modules.biophysics_v2 import (
 MODEL_VERSION_V2 = "UniPPI-v2.0"
 
 
+def _csv_safe_cell(val):
+    """Neutralize Excel/Calc formula injection on string cells without altering numeric values."""
+    if isinstance(val, str) and val and val[0] in ("=", "+", "@", "\t", "\r"):
+        return "'" + val
+    if isinstance(val, str) and val.startswith("-"):
+        try:
+            float(val)
+            return val
+        except ValueError:
+            return "'" + val
+    return val
+
+
 def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 150.0, temp: float = 298.15, cutoff: float = 5.5, tier2_model_path=None):
+    if tier2_model_path and not Path(tier2_model_path).exists():
+        raise FileNotFoundError(f"Tier-2 model file not found: {tier2_model_path}")
+
     os.makedirs(out_dir, exist_ok=True)
     files, tmpz = v1._collect_struct_files(input_path)
     all_recs = []
@@ -52,11 +68,21 @@ def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 1
         if tmpz:
             shutil.rmtree(tmpz, ignore_errors=True)
 
-    # 1. Alanine-scanning hotspots across all protein interfaces
+    # 1. Alanine-scanning hotspots across all protein interfaces (globally sorted for top_alanine_hotspots)
     hotspot_rows = []
     for r in all_recs:
         for h in compute_alanine_hotspots(r, top_n=12):
             hotspot_rows.append({"complex_id": r.get("complex_id"), "chain_pair": r.get("chain_pair"), **h})
+    top_hotspots_sorted = sorted(
+        hotspot_rows,
+        key=lambda x: (
+            -float(x.get("ddG_ala_conf_kcal", 0.0)),
+            -float(x.get("ddG_ala_raw_kcal", 0.0)),
+            str(x.get("complex_id") or ""),
+            str(x.get("chain_pair") or ""),
+            str(x.get("residue") or ""),
+        ),
+    )
 
     # 2. Multi-seed Jaccard stability per unique chain pair
     unique_pairs = sorted(set(r.get("chain_pair") for r in all_recs if r.get("chain_pair")))
@@ -65,10 +91,10 @@ def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 1
     # 3. Ternary glue bridge cooperativity
     glue_audits = audit_ternary_glue_cooperativity(all_recs)
 
-    # 4. Oligomeric RNA avidity
+    # 4. Oligomeric RNA avidity (strictly per-complex_id)
     rna_avidity = score_oligomeric_rna_avidity(all_recs)
 
-    # 5. Ligand torsional entropy & metal geometry
+    # 5. Ligand & ternary-glue torsional entropy & metal geometry
     lig_metal = estimate_ligand_torsional_penalty(all_recs)
 
     # Save structured v2 outputs
@@ -88,16 +114,15 @@ def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 1
         "ternary_glue_bridges": glue_audits,
         "oligomeric_rna_avidity": rna_avidity,
         "ligand_torsional_and_metal": lig_metal,
-        "top_alanine_hotspots": hotspot_rows[:30],
+        "top_alanine_hotspots": top_hotspots_sorted[:30],
     }
     rep_path = Path(out_dir) / "v2_full_report.json"
     rep_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    if tier2_model_path and Path(tier2_model_path).exists():
+    if tier2_model_path:
         t2_preds = run_tier2_inference_on_records(all_recs, chains_by_complex, tier2_model_path, temp_k=temp)
         report["tier2_plm_predictions"] = t2_preds
         rep_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(f"  [Tier-2] Computed {len(t2_preds)} real Tier-2 prediction(s)")
-
 
     if hotspot_rows:
         hs_csv = Path(out_dir) / "v2_alanine_hotspots.csv"
@@ -105,12 +130,13 @@ def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 1
         with open(hs_csv, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
             w.writeheader()
-            w.writerows(hotspot_rows)
+            for row in hotspot_rows:
+                w.writerow({k: _csv_safe_cell(row.get(k)) for k in cols})
 
     print(f"\n[{MODEL_VERSION_V2}] Audited {len(files)} structure(s), {len(all_recs)} interface(s) -> {rep_path}")
     for j in jaccard_summary[:5]:
         print(f"  [Jaccard] {j['chain_pair']:<16} models={j['n_models']} meanJ={j['mean_jaccard']} core={j['core_conserved_contacts']} tier={j['stability_tier']}")
-    for h in hotspot_rows[:5]:
+    for h in top_hotspots_sorted[:5]:
         print(f"  [Hotspot] {h['chain_pair']} {h['residue']:<12} ddG_conf={h['ddG_ala_conf_kcal']:+.2f} kcal/mol [{h['reliability_flag']}]")
     for o in rna_avidity[:3]:
         print(f"  [RNA-Oligo] RNA={o['rna_chain']} subunits={o['n_protein_subunits']} mono={o['best_monomer_dG_kcal']} -> coop={o['cooperative_avidity_dG_kcal']} kcal/mol")
@@ -127,7 +153,11 @@ def main():
     ap.add_argument("--temp", type=float, default=298.15)
     ap.add_argument("--cutoff", type=float, default=5.5)
     args = ap.parse_args()
-    run_v2_audit(args.input, args.output, ph=args.ph, salt=args.salt, temp=args.temp, cutoff=args.cutoff, tier2_model_path=args.tier2)
+    try:
+        run_v2_audit(args.input, args.output, ph=args.ph, salt=args.salt, temp=args.temp, cutoff=args.cutoff, tier2_model_path=args.tier2)
+    except FileNotFoundError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(2)
 
 
 if __name__ == "__main__":

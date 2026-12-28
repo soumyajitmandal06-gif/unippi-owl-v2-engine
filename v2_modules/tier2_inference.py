@@ -1,22 +1,64 @@
 #!/usr/bin/env python3
 """
-UniPPI-OWL v2.0 — Tier-2 Structure-Aware pLM Residual Inference Engine
+UniPPI-OWL v2.0 — Tier-2 Structure-Aware pLM Residual Inference Engine (v2.0.5 Hardened)
 Extracts 6.0 A interface sequences directly from unippi_v1_core structures (zero BioPython required),
 computes symmetry-invariant ESM-2 interface embeddings on GPU (or CPU fallback), and applies the
 trained Ridge+MLP residual head to refine Tier-1 dG_v1 -> dG_v2_tier2 & Kd_v2_tier2_nM.
+Security & robustness upgrades (v2.0.5):
+  - Restricted safe Unpickler whitelist (blocks arbitrary code execution in untrusted .pkl files)
+  - Interface-centered 1022-aa sliding window for long chains (>1022 aa) with explicit truncation flag
+  - Overflow-safe exp clamping for Kd_v2_tier2_nM
 """
 from __future__ import annotations
-import math, pickle
+import io
+import math
+import pickle
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 AA3_TO_1 = {
-    "ALA":"A","ARG":"R","ASN":"N","ASP":"D","CYS":"C","GLN":"Q","GLU":"E","GLY":"G",
-    "HIS":"H","ILE":"I","LEU":"L","LYS":"K","MET":"M","PHE":"F","PRO":"P","SER":"S",
-    "THR":"T","TRP":"W","TYR":"Y","VAL":"V","MSE":"M","HID":"H","HIE":"H","HIP":"H",
+    "ALA": "A", "ARG": "R", "ASN": "N", "ASP": "D", "CYS": "C", "GLN": "Q", "GLU": "E", "GLY": "G",
+    "HIS": "H", "ILE": "I", "LEU": "L", "LYS": "K", "MET": "M", "PHE": "F", "PRO": "P", "SER": "S",
+    "THR": "T", "TRP": "W", "TYR": "Y", "VAL": "V", "MSE": "M", "HID": "H", "HIE": "H", "HIP": "H",
 }
 R_GAS_KCAL = 0.00198720425864083
+
+_SAFE_PICKLE_MODULES = {
+    "builtins": {"dict", "list", "tuple", "set", "frozenset", "slice", "str", "int", "float", "bool", "bytes", "complex"},
+    "collections": {"OrderedDict"},
+    "numpy": {"ndarray", "dtype", "float64", "float32", "int64", "int32", "bool_"},
+    "numpy.core.multiarray": {"_reconstruct", "scalar"},
+    "numpy._core.multiarray": {"_reconstruct", "scalar"},
+    "numpy.core.numeric": {"_frombuffer"},
+    "numpy._core.numeric": {"_frombuffer"},
+    "numpy.dtypes": {"Float64DType", "Float32DType", "Int64DType", "Int32DType", "BoolDType"},
+    "sklearn.linear_model._ridge": {"Ridge"},
+    "sklearn.neural_network._multilayer_perceptron": {"MLPRegressor"},
+    "sklearn.preprocessing._data": {"StandardScaler"},
+    "sklearn.utils._bunch": {"Bunch"},
+    "sklearn.neural_network._stochastic_optimizers": {"AdamOptimizer", "SGDOptimizer"},
+    "sklearn.preprocessing._label": {"LabelBinarizer"},
+}
+
+
+class _SafeTier2Unpickler(pickle.Unpickler):
+    """Restricted Unpickler permitting only NumPy + scikit-learn Ridge/MLP/StandardScaler objects."""
+
+    def find_class(self, module: str, name: str):
+        allowed = _SAFE_PICKLE_MODULES.get(module)
+        if allowed and name in allowed:
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError(
+            f"Blocked unsafe pickle global '{module}.{name}' in Tier-2 model bundle. "
+            "Only NumPy arrays and scikit-learn Ridge/MLPRegressor/StandardScaler objects are permitted."
+        )
+
+
+def safe_load_tier2_bundle(model_path: str | Path) -> Dict:
+    """Safely deserialize a Tier-2 model bundle without allowing arbitrary code execution."""
+    raw = Path(model_path).read_bytes()
+    return _SafeTier2Unpickler(io.BytesIO(raw)).load()
 
 
 def extract_interface_seqs_from_chains(chains: Dict, chain_a: str, chain_b: str, cutoff: float = 6.0) -> Tuple[str, str, List[int], List[int]]:
@@ -50,6 +92,23 @@ def extract_interface_seqs_from_chains(chains: Dict, chain_a: str, chain_b: str,
     return s1, s2, sorted(i1), sorted(i2)
 
 
+def _select_interface_window(seq: str, iface_idxs: List[int], max_len: int = 1022) -> Tuple[str, List[int], int, bool]:
+    """
+    Center a max_len window around the interface residues when len(seq) > max_len,
+    preventing silent N-terminal truncation from dropping C-terminal interfaces.
+    """
+    if len(seq) <= max_len:
+        return seq, iface_idxs, 0, False
+    if iface_idxs:
+        center = int(round(0.5 * (min(iface_idxs) + max(iface_idxs))))
+        start = max(0, min(len(seq) - max_len, center - max_len // 2))
+    else:
+        start = 0
+    end = start + max_len
+    remapped = [idx - start for idx in iface_idxs if start <= idx < end]
+    return seq[start:end], remapped, start, True
+
+
 def run_tier2_inference_on_records(
     records: List[Dict],
     chains_by_complex: Dict[str, Dict],
@@ -57,8 +116,7 @@ def run_tier2_inference_on_records(
     temp_k: float = 298.15,
 ) -> List[Dict]:
     """Run Tier-2 residual inference (full ESM-2 GPU/CPU if available, or physics-only fallback)."""
-    with open(model_path, "rb") as mf:
-        bundle = pickle.load(mf)
+    bundle = safe_load_tier2_bundle(model_path)
 
     backbone = bundle.get("backbone", "UNKNOWN")
     phys_cols = bundle["physics_cols"]
@@ -79,24 +137,24 @@ def run_tier2_inference_on_records(
                 "error": f"Install torch + transformers to run full {backbone} inference: {e}",
             }]
 
-    def _embed_partner(seq: str, iface_idxs: List[int], max_len: int = 1022) -> np.ndarray:
+    def _embed_partner(seq: str, iface_idxs: List[int], max_len: int = 1022) -> Tuple[np.ndarray, bool, int]:
         import torch
-        seq_t = seq[:max_len]
+        seq_t, win_idxs, offset, truncated = _select_interface_window(seq, iface_idxs, max_len=max_len)
         toks = tokenizer(seq_t, return_tensors="pt", truncation=True, max_length=max_len + 2).to(device)
         with torch.no_grad():
             reps = model(**toks).last_hidden_state[0, 1:1 + len(seq_t), :].float().cpu().numpy()
-        valid = [idx for idx in iface_idxs if idx < len(reps)]
+        valid = [idx for idx in win_idxs if 0 <= idx < len(reps)]
         vecs = reps[valid] if valid else reps
-        return np.concatenate([vecs.mean(axis=0), vecs.max(axis=0)], axis=0)
+        return np.concatenate([vecs.mean(axis=0), vecs.max(axis=0)], axis=0), truncated, offset
 
     outputs = []
+    safe_temp = max(200.0, float(temp_k or 298.15))
     for r in records:
         if r.get("modality") != "PROTEIN-PROTEIN":
             continue
         cid = str(r.get("complex_id") or "")
         cp = str(r.get("chain_pair") or "")
         dg_v1 = float(r.get("dG_uni_kcal", 0.0))
-        # Map v1 record keys cleanly to training PHYSICS_COLS
         key_map = {
             "dG_uni_kcal": dg_v1,
             "UIS": float(r.get("UIS", 0.0) or 0.0),
@@ -108,6 +166,7 @@ def run_tier2_inference_on_records(
         }
         xp = np.array([[key_map[c] for c in phys_cols]], dtype=np.float64)
 
+        trunc_meta: Dict = {}
         if is_full_plm:
             ch_map = chains_by_complex.get(cid, {})
             if "-" not in cp:
@@ -116,7 +175,10 @@ def run_tier2_inference_on_records(
             s1, s2, i1, i2 = extract_interface_seqs_from_chains(ch_map, ca, cb)
             if not s1 or not s2:
                 continue
-            e1, e2 = _embed_partner(s1, i1), _embed_partner(s2, i2)
+            e1, t1, off1 = _embed_partner(s1, i1)
+            e2, t2, off2 = _embed_partner(s2, i2)
+            if t1 or t2:
+                trunc_meta = {"sequence_truncated": True, "window_offsets": [off1, off2]}
             x_plm = np.concatenate([0.5 * (e1 + e2), np.abs(e1 - e2)], axis=0)[None, :]
             x_all = np.hstack([bundle["sc_phys"].transform(xp) * 2.0, bundle["sc_plm"].transform(x_plm)])
             res_pred = float(0.65 * bundle["ridge"].predict(x_all)[0] + 0.35 * bundle["mlp"].predict(x_all)[0])
@@ -125,8 +187,9 @@ def run_tier2_inference_on_records(
             res_pred = float(bundle["ym"] + (z @ bundle["w_r"])[0])
 
         dg_v2 = dg_v1 + res_pred
-        kd_nm = math.exp(dg_v2 / (R_GAS_KCAL * temp_k)) * 1e9
-        outputs.append({
+        exp_arg = max(-700.0, min(680.0, dg_v2 / (R_GAS_KCAL * safe_temp)))
+        kd_nm = math.exp(exp_arg) * 1e9
+        row_out = {
             "complex_id": cid,
             "chain_pair": cp,
             "dG_v1_kcal": round(dg_v1, 2),
@@ -134,5 +197,7 @@ def run_tier2_inference_on_records(
             "dG_v2_tier2_kcal": round(dg_v2, 2),
             "Kd_v2_tier2_nM": round(kd_nm, 3) if kd_nm < 1e9 else float(f"{kd_nm:.3e}"),
             "backbone": backbone,
-        })
+        }
+        row_out.update(trunc_meta)
+        outputs.append(row_out)
     return outputs

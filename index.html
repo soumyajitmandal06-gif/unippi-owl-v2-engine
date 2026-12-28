@@ -27,8 +27,8 @@
   }
   </script>
   <title>UniPPI-OWL | Protein–Protein &amp; Protein–RNA Affinity Resource</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/3Dmol/2.0.4/3Dmol-min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script defer crossorigin="anonymous" src="https://cdnjs.cloudflare.com/ajax/libs/3Dmol/2.0.4/3Dmol-min.js" onerror="window.__UNIPPI_CDN_3DMOL_OFFLINE=true"></script>
+  <script defer crossorigin="anonymous" src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" onerror="window.__UNIPPI_CDN_JSZIP_OFFLINE=true"></script>
   <style>
     :root {
       --bg-page: #f7f9fb;
@@ -1738,7 +1738,20 @@
     const VDW_RADII = { H:1.20, C:1.70, N:1.55, O:1.52, S:1.80, P:1.80, F:1.47, CL:1.75, BR:1.85, I:1.98, MG:1.73, ZN:1.39, CA:2.31, FE:1.40, CO:1.40, MN:1.40, CU:1.40, NI:1.63, SE:1.90, NA:2.27, K:2.75 };
     const STANDARD_AA = new Set(["ALA","ARG","ASN","ASP","CYS","GLN","GLU","GLY","HIS","ILE","LEU","LYS","MET","PHE","PRO","SER","THR","TRP","TYR","VAL"]);
     const AA_ORDER_20 = ["ALA","VAL","LEU","ILE","MET","PHE","TRP","TYR","PRO","GLY","SER","THR","CYS","ASN","GLN","HIS","LYS","ARG","ASP","GLU"];
-    const MODIFIED_AA_MAP = { SEP:"SER", TPO:"THR", PTR:"TYR", MSE:"MET", CSO:"CYS", HIP:"HIS", HID:"HIS", HIE:"HIS", MLY:"LYS", M3L:"LYS", ALY:"LYS", HYP:"PRO", TYS:"TYR", CSD:"CYS", CME:"CYS", OCS:"CYS", CAS:"CYS", CSS:"CYS", SEC:"CYS", KCX:"LYS", LLP:"LYS", PYL:"LYS", PCA:"GLU", CGU:"GLU", FME:"MET", M3R:"ARG", SNN:"ASN"};
+    const MODIFIED_AA_MAP = { SEP:"SER", TPO:"THR", PTR:"TYR", MSE:"MET", CSO:"CYS", HIP:"HIS", HID:"HIS", HIE:"HIS", MLY:"LYS", M3L:"LYS", ALY:"LYS", HYP:"PRO", TYS:"TYR", CSD:"CYS", CME:"CYS", OCS:"CYS", CAS:"CYS", CSS:"CYS", SEC:"CYS", CAF:"CYS", SCY:"CYS", SNC:"CYS", SCH:"CYS", KCX:"LYS", LLP:"LYS", PYL:"LYS", PCA:"GLU", CGU:"GLU", FME:"MET", M3R:"ARG", SNN:"ASN", ACE:"ALA", NME:"ALA", NH2:"ALA"};
+    const LIPID_DETERGENT_EXCLUDED_GLUE = new Set(["CLR","CHOL","Y01","OLC","OLA","OLB","PLM","MYR","STE","LMT","DMU","BOG","BNG","NGZ","OGG","C8E","C10","LDA","LDAO","SDS","POPE","POPC","DOPC","DPPC","DMPC","CDL","PGV","P6G","PE4","PGE","PEG","1PE","2PE","PG4","F09","NAG","MAN","BMA","FUC","SIA","NDG","GLC","GAL","SUC","TRE","MAL"]);
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+    function safeFloatJS(v, defVal = null) {
+      if (v === null || v === undefined || v === "") return defVal;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : defVal;
+    }
+    function clampPaeJS(v, defVal = 15.0) {
+      const n = safeFloatJS(v, null);
+      return n === null ? defVal : Math.max(0.0, Math.min(31.75, n));
+    }
     const NUCLEOTIDES = new Set(["A","C","G","U","DA","DC","DG","DT","ADE","CYT","GUA","THY","URA"]);
     const CRYSTAL_BUFFER_JUNK = new Set(["HOH","WAT","DOD","GOL","EDO","PEG","PGE","PG4","1PE","P6G","MPD","SO4","PO4","CL","NA","K","ACT","ACY","DMS","MES","TRS","CIT","FMT","NO3","BR","IOD","IPA","EOH","BU1","BME","NH4","CAC","IMD","EPE","HEP","TAR","TLA","SUC","MLI"]);
     const CATALYTIC_METALS = new Set(["MG","ZN","MN","CA","FE","CU","CO","NI"]);
@@ -2424,8 +2437,8 @@
             const occ = (row["occupancy"] && row["occupancy"] !== "." && row["occupancy"] !== "?") ? parseFloat(row["occupancy"]) : 1.0;
             const bfac = (row["B_iso_or_equiv"] && row["B_iso_or_equiv"] !== "." && row["B_iso_or_equiv"] !== "?") ? parseFloat(row["B_iso_or_equiv"]) : 0.0;
             const element = inferElement(name, row["type_symbol"] || "", resName);
-            if (element === "H" || isNaN(x)) continue;
-            atoms.push({ serial: parseInt(row["id"]||"0",10), name, altLoc: alt, resName, chainId, resSeq, ins, x, y, z, occ, bfac, element, isHet: group==="HETATM" });
+            if (element === "H" || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+            atoms.push({ serial: parseInt(row["id"]||"0",10), name, altLoc: alt, resName, chainId, resSeq, ins, x, y, z, occ: Number.isFinite(occ) ? occ : 1.0, bfac: Number.isFinite(bfac) ? bfac : 0.0, element, isHet: group==="HETATM" });
           }
         }
       } else {
@@ -2447,8 +2460,8 @@
             const occ = parseFloat(line.slice(54,60).trim() || "1.0");
             const bfac = parseFloat(line.slice(60,66).trim() || "0.0");
             const element = inferElement(name, line.length >= 78 ? line.slice(76,78) : "", resName);
-            if (element === "H" || isNaN(x)) continue;
-            atoms.push({ serial: parseInt(line.slice(6,11).trim()||"0",10), name, altLoc: alt, resName, chainId, resSeq, ins, x, y, z, occ, bfac, element, isHet: line.startsWith("HETATM") });
+            if (element === "H" || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+            atoms.push({ serial: parseInt(line.slice(6,11).trim()||"0",10), name, altLoc: alt, resName, chainId, resSeq, ins, x, y, z, occ: Number.isFinite(occ) ? occ : 1.0, bfac: Number.isFinite(bfac) ? bfac : 0.0, element, isHet: line.startsWith("HETATM") });
           }
         }
       }
@@ -2490,10 +2503,33 @@
         const polyRes = rlist.filter(r => r.entityType === "PROTEIN" || r.entityType === "NUCLEIC");
         const hetRes = rlist.filter(r => r.entityType === "LIGAND" || r.entityType === "ION");
         if (polyRes.length > 0 && hetRes.length > 0) {
-          splitChains[cid] = polyRes;
+          const polyType = polyRes[0].entityType;
+          const polyAtoms = [];
+          for (const pr of polyRes) for (const pa of pr.atoms) polyAtoms.push(pa);
+          const keptPoly = [...polyRes];
+          const detachedHet = [];
           for (const hr of hetRes) {
             if (CRYSTAL_BUFFER_JUNK.has(hr.resName)) continue;
             if (hr.entityType === "ION" && !CATALYTIC_METALS.has(hr.resName)) continue;
+            let isCovAttached = false;
+            if (hr.entityType === "LIGAND" && !LIPID_DETERGENT_EXCLUDED_GLUE.has(hr.resName)) {
+              for (const ha of hr.atoms) {
+                for (const pa of polyAtoms) {
+                  const dx = ha.x - pa.x, dy = ha.y - pa.y, dz = ha.z - pa.z;
+                  if (dx*dx + dy*dy + dz*dz <= 3.4225) { isCovAttached = true; break; }
+                }
+                if (isCovAttached) break;
+              }
+            }
+            if (isCovAttached) {
+              hr.entityType = polyType;
+              keptPoly.push(hr);
+            } else {
+              detachedHet.push(hr);
+            }
+          }
+          splitChains[cid] = keptPoly;
+          for (const hr of detachedHet) {
             const newCid = `${cid}_${hr.resName}${hr.resSeq}`;
             hr.chainId = newCid;
             hr.key = `${newCid}|${hr.resSeq}|${hr.ins}`;
@@ -2545,6 +2581,60 @@
       return { ordered: finalOrdered, chains: splitChains };
     }
 
+    function computePcaFrame3x3JS(coords) {
+      const n = coords.length;
+      if (n < 3) return [[1,0,0],[0,1,0],[0,0,1]];
+      let mx = 0, my = 0, mz = 0;
+      for (let i = 0; i < n; i++) { mx += coords[i][0]; my += coords[i][1]; mz += coords[i][2]; }
+      mx /= n; my /= n; mz /= n;
+      const a = [[0,0,0],[0,0,0],[0,0,0]];
+      for (let i = 0; i < n; i++) {
+        const dx = coords[i][0] - mx, dy = coords[i][1] - my, dz = coords[i][2] - mz;
+        a[0][0] += dx*dx; a[0][1] += dx*dy; a[0][2] += dx*dz;
+        a[1][1] += dy*dy; a[1][2] += dy*dz; a[2][2] += dz*dz;
+      }
+      a[1][0] = a[0][1]; a[2][0] = a[0][2]; a[2][1] = a[1][2];
+      const v = [[1,0,0],[0,1,0],[0,0,1]];
+      for (let it = 0; it < 25; it++) {
+        let p = 0, q = 1, mxOff = Math.abs(a[0][1]);
+        if (Math.abs(a[0][2]) > mxOff) { p = 0; q = 2; mxOff = Math.abs(a[0][2]); }
+        if (Math.abs(a[1][2]) > mxOff) { p = 1; q = 2; mxOff = Math.abs(a[1][2]); }
+        if (mxOff < 1e-12) break;
+        const diff = a[q][q] - a[p][p];
+        const theta = Math.abs(diff) < 1e-15 ? Math.PI / 4.0 : 0.5 * Math.atan2(2.0 * a[p][q], diff);
+        const cT = Math.cos(theta), sT = Math.sin(theta);
+        const app = a[p][p], aqq = a[q][q], apq = a[p][q];
+        a[p][p] = cT*cT*app - 2.0*sT*cT*apq + sT*sT*aqq;
+        a[q][q] = sT*sT*app + 2.0*sT*cT*apq + cT*cT*aqq;
+        a[p][q] = a[q][p] = 0.0;
+        const r = 3 - p - q;
+        const arp = a[r][p], arq = a[r][q];
+        a[r][p] = a[p][r] = cT*arp - sT*arq;
+        a[r][q] = a[q][r] = sT*arp + cT*arq;
+        for (let k = 0; k < 3; k++) {
+          const vkp = v[k][p], vkq = v[k][q];
+          v[k][p] = cT*vkp - sT*vkq;
+          v[k][q] = sT*vkp + cT*vkq;
+        }
+      }
+      const order = [0, 1, 2].sort((i, j) => a[j][j] - a[i][i]);
+      const e0 = a[order[0]][order[0]], e1 = a[order[1]][order[1]], e2 = a[order[2]][order[2]];
+      if (e0 <= 1e-9 || (e0 - e1) <= 1e-6 * e0 || (e1 - e2) <= 1e-6 * e0) return [[1,0,0],[0,1,0],[0,0,1]];
+      const cols = order.map(idx => [v[0][idx], v[1][idx], v[2][idx]]);
+      for (const ci of [0, 1]) {
+        const [vx, vy, vz] = cols[ci];
+        let skew = 0.0;
+        for (let i = 0; i < n; i++) {
+          const proj = (coords[i][0]-mx)*vx + (coords[i][1]-my)*vy + (coords[i][2]-mz)*vz;
+          skew += proj * proj * proj;
+        }
+        if (skew < 0.0) cols[ci] = [-vx, -vy, -vz];
+      }
+      const c0 = cols[0], c1 = cols[1];
+      const c2 = [c0[1]*c1[2] - c0[2]*c1[1], c0[2]*c1[0] - c0[0]*c1[2], c0[0]*c1[1] - c0[1]*c1[0]];
+      return [c0, c1, c2];
+    }
+
     function computeResidueSASA(residues) {
       const coords = [], radii = [], resKeys = [];
       const sasaMap = {};
@@ -2566,6 +2656,12 @@
         if (!grid.has(vk)) grid.set(vk, []);
         grid.get(vk).push(i);
       }
+      const [b0, b1, b2] = computePcaFrame3x3JS(coords);
+      const rotSphere = UNIT_SPHERE_64.map(([ux, uy, uz]) => [
+        ux*b0[0] + uy*b1[0] + uz*b2[0],
+        ux*b0[1] + uy*b1[1] + uz*b2[1],
+        ux*b0[2] + uy*b1[2] + uz*b2[2]
+      ]);
       const factor = (4.0 * Math.PI) / 64.0;
       for (let i = 0; i < n; i++) {
         const [cx, cy, cz] = coords[i], ri = radii[i], [vx, vy, vz] = vox[i];
@@ -2591,7 +2687,7 @@
         }
         let exposed = 0;
         for (let p = 0; p < 64; p++) {
-          const ux = UNIT_SPHERE_64[p][0], uy = UNIT_SPHERE_64[p][1], uz = UNIT_SPHERE_64[p][2];
+          const ux = rotSphere[p][0], uy = rotSphere[p][1], uz = rotSphere[p][2];
           const px = cx + ri*ux, py = cy + ri*uy, pz = cz + ri*uz;
           let buried = false;
           for (let m = 0; m < nbrs.length; m++) {
@@ -2972,7 +3068,7 @@
                 pSbCnt += (sbEff >= 1.40 ? 2 : 1);
                 continue;
               }
-              if (d <= 3.5 && !((qpa >= 0.5 && qpb >= 0.5) || (qna >= 0.5 && qnb >= 0.5))) {
+              if (d >= 2.2 && d <= 3.5 && !((qpa >= 0.5 && qpb >= 0.5) || (qna >= 0.5 && qnb >= 0.5))) {
                 if (isValidHbondPairJS(ra, aa, rb, ab, ligAniA, ligCatA, ligAniB, ligCatB)) {
                   pHb++;
                   if (isNucleicPair) {
@@ -3416,7 +3512,7 @@
       const idIn = (document.getElementById("tab1PdbIdInput")?.value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
       if (idIn.length !== 4) { showToast("Enter a valid 4-character RCSB PDB ID (e.g. 1YCR, 5ZC9, 1URN).", "warn"); return; }
       const qList = document.getElementById("batchFileQueueList");
-      if (qList) qList.innerHTML = `<div style="color:var(--primary); font-weight:600;">Fetching ${idIn}.cif from RCSB PDB...</div>`;
+      if (qList) qList.innerHTML = `<div style="color:var(--primary); font-weight:600;">Fetching ${escapeHtml(idIn)}.cif from RCSB PDB...</div>`;
       let text = "";
       try {
         const resp = await fetch(`https://files.rcsb.org/download/${idIn}.cif`);
@@ -3424,7 +3520,7 @@
         text = await resp.text();
       } catch (err) {
         const msg = (err && err.message) ? err.message : String(err || "Network error");
-        if (qList) qList.innerHTML = `<div style="color:var(--rose); font-weight:700;">Could not fetch ${idIn}.cif (${msg}). Check internet connection or PDB ID.</div>`;
+        if (qList) qList.innerHTML = `<div style="color:var(--rose); font-weight:700;">Could not fetch ${escapeHtml(idIn)}.cif (${escapeHtml(msg)}). Check internet connection or PDB ID.</div>`;
         showToast(`Could not fetch ${idIn}.cif (${msg}).`, "error");
         return;
       }
@@ -3697,12 +3793,18 @@
 
       if (structEntries.length === 0 && jsonParsed.length > 0) {
         if (qList) {
-          qList.innerHTML = `<div style="color:var(--rose); font-weight:700;">[Action Required] You uploaded ${jsonParsed.length} JSON confidence file(s) (${jsonParsed.map(j=>j.name).join(", ")}) without any 3D structure file (.cif / .pdb). AlphaFold 3 JSON files store PAE &amp; ipTM confidence matrices but do not contain 3D atomic coordinates. Please select the companion <code>_model_0..4.cif</code> structure files together with the JSON files (or drop the complete AF3 <code>.zip</code> archive).</div>`;
+          qList.innerHTML = `<div style="color:var(--rose); font-weight:700;">[Action Required] You uploaded ${jsonParsed.length} JSON confidence file(s) (${jsonParsed.map(j=>escapeHtml(j.name)).join(", ")}) without any 3D structure file (.cif / .pdb). AlphaFold 3 JSON files store PAE &amp; ipTM confidence matrices but do not contain 3D atomic coordinates. Please select the companion <code>_model_0..4.cif</code> structure files together with the JSON files (or drop the complete AF3 <code>.zip</code> archive).</div>`;
         }
         return;
       }
 
+      // Deduplicate re-uploaded identical filenames (prevents fake multi-model ensembles)
+      const _dedupMap = new Map();
+      for (const se of structEntries) _dedupMap.set(se.name, se);
+      structEntries.length = 0;
+      for (const se of _dedupMap.values()) structEntries.push(se);
       structEntries.sort((a,b) => a.name.localeCompare(b.name));
+      const _fiEl = document.getElementById("fileInput"); if (_fiEl) _fiEl.value = "";
       const mergeMode = document.getElementById("mergeUploadedCheck")?.checked;
       const sameZipEns = structEntries.length >= 2 && structEntries.every(s => s.fromZip && s.fromZip === structEntries[0].fromZip);
       const modelEns = structEntries.length >= 2 && structEntries.every(s => /_model_\d+\.(cif|mmcif|pdb|ent|pqr)$/i.test(s.name));
@@ -3786,13 +3888,14 @@
             const ks = Object.keys(j.data.pair_chains_iptm).sort((a,b)=>Number(a)-Number(b));
             chainPairIptm = ks.map(rk => ks.map(ck => Number(j.data.pair_chains_iptm[rk]?.[ck] ?? 0)));
           }
-          if (rawIptm !== undefined && rawIptm !== null) {
-            iptm = parseFloat(rawIptm);
+          const parsedIptm = safeFloatJS(rawIptm, null);
+          if (parsedIptm !== null) {
+            iptm = Math.max(0.0, Math.min(1.0, parsedIptm));
             hasJson = true;
             pairedNames.push(j.name);
           }
           const rawPae = j.data.pae || j.data.predicted_aligned_error || j.data.token_pair_pae;
-          if (Array.isArray(rawPae) && rawPae.length > 0) {
+          if (Array.isArray(rawPae) && rawPae.length > 0 && Array.isArray(rawPae[0])) {
             if (Array.isArray(j.data.token_chain_ids) && Array.isArray(j.data.token_res_ids)) {
               const keyToToks = new Map();
               j.data.token_chain_ids.forEach((tc, tidx) => {
@@ -3804,27 +3907,28 @@
               paeMat = tokLists.map(li => {
                 if (!li.length) return tokLists.map(() => 15.0);
                 if (li.length === 1) {
-                  const rowI = rawPae[li[0]];
-                  return tokLists.map(lj => lj.length === 1 ? Number(rowI[lj[0]]) : (lj.length ? lj.reduce((s,t)=>s+Number(rowI[t]),0)/lj.length : 15.0));
+                  const rowI = Array.isArray(rawPae[li[0]]) ? rawPae[li[0]] : [];
+                  return tokLists.map(lj => lj.length === 1 ? clampPaeJS(rowI[lj[0]]) : (lj.length ? lj.reduce((s,t)=>s+clampPaeJS(rowI[t]),0)/lj.length : 15.0));
                 }
                 return tokLists.map(lj => {
                   if (!lj.length) return 15.0;
                   let s = 0, cnt = 0;
-                  for (const ti of li) for (const tj of lj) { s += Number(rawPae[ti][tj]); cnt++; }
+                  for (const ti of li) { const rti = Array.isArray(rawPae[ti]) ? rawPae[ti] : []; for (const tj of lj) { s += clampPaeJS(rti[tj]); cnt++; } }
                   return s / cnt;
                 });
               });
               hasJson = true;
               pairedNames.push(j.name);
             } else if (rawPae.length === ordered.length) {
-              paeMat = rawPae; hasJson = true; pairedNames.push(j.name);
+              paeMat = rawPae.map(row => Array.isArray(row) ? row.map(v => clampPaeJS(v)) : ordered.map(() => 15.0));
+              hasJson = true; pairedNames.push(j.name);
             }
           }
         }
 
         const mode = detectConfidenceModeJS(ordered, meta, hasJson, paeMat);
         queueLogs.push(
-          `<div><strong>${sf.name}</strong> (${cIds.map(c=>`${c}:${chains[c].length}`).join(", ")}) &leftrightarrow; JSON: <strong>${pairedNames.length ? [...new Set(pairedNames)].join(" + ") : "None (Coordinate Mode)"}</strong> · Regime: <span style="color:var(--primary); font-weight:700;">${mode}</span></div>`
+          `<div><strong>${escapeHtml(sf.name)}</strong> (${cIds.map(c=>`${escapeHtml(c)}:${chains[c].length}`).join(", ")}) &leftrightarrow; JSON: <strong>${pairedNames.length ? [...new Set(pairedNames)].map(escapeHtml).join(" + ") : "None (Coordinate Mode)"}</strong> · Regime: <span style="color:var(--primary); font-weight:700;">${escapeHtml(mode)}</span></div>`
         );
         if (sf.mergedMeta && sf.mergedMeta.length >= 2) {
           const dCent = dist3(sf.mergedMeta[0][1], sf.mergedMeta[1][1]);
@@ -3930,13 +4034,14 @@
             const lcRes = chains[lc];
             if (!lcRes || !lcRes.length || (lcRes[0].entityType !== "LIGAND" && lcRes[0].entityType !== "ION")) continue;
             const isLigC = (lcRes[0].entityType === "LIGAND");
+            if (isLigC && LIPID_DETERGENT_EXCLUDED_GLUE.has(lcRes[0].resName)) continue;
             const partnerHits = [];
             for (const rrec of fileResults) {
               const other = rrec.chainAId === lc ? rrec.chainBId : (rrec.chainBId === lc ? rrec.chainAId : null);
               if (!other || !chains[other] || !chains[other].length) continue;
               const oType = chains[other][0].entityType;
               if (isLigC) {
-                if ((oType === "PROTEIN" || oType === "NUCLEIC") && (rrec.lig_burial_pct || 0) >= 12.0 && (rrec.confContactCount || 0) >= 1) {
+                if ((oType === "PROTEIN" || oType === "NUCLEIC") && (rrec.lig_burial_pct || 0) >= 12.0 && (rrec.confContactCount || 0) >= 1 && (rrec.covalent_bonds || 0) === 0) {
                   partnerHits.push([other, rrec.lig_burial_pct, 0, 0]);
                 }
               } else {
@@ -4123,7 +4228,7 @@
           : `<span class="badge-call" style="background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;">Mode C (Exp)</span>`);
       tr.innerHTML = `
         <td>${rankLabel}</td>
-        <td><strong>${r.complex_id}</strong></td>
+        <td><strong>${escapeHtml(r.complex_id)}</strong></td>
         <td>${r.chain_pair} (${fLenA} ${uA} + ${fLenB} ${uB})</td>
         <td><span class="badge-call" style="background:var(--bg-subtle);color:var(--primary);border:1px solid var(--border-strong);">${r.modality}</span>${extraTag}</td>
         <td>${lociStr} (${nConf} pair${nConf === 1 ? "" : "s"})</td>
@@ -4211,7 +4316,7 @@
           tr.onclick = () => { ACTIVE_INDEX = best.idx; updateUI(); };
           tr.innerHTML = `
             <td>C#${gIdx + 1}</td>
-            <td><strong>Consensus (${grp.length} models)</strong><div style="font-size:11px;color:var(--text-muted);">Best: ${r0.complex_id}</div></td>
+            <td><strong>Consensus (${grp.length} models)</strong><div style="font-size:11px;color:var(--text-muted);">Best: ${escapeHtml(r0.complex_id)}</div></td>
             <td>${r0.chain_pair} (${r0.fullLenA || r0.lenA || 0} ${r0.unitA || "aa"} + ${r0.fullLenB || r0.lenB || 0} ${r0.unitB || "aa"})</td>
             <td><span class="badge-call" style="background:var(--bg-subtle);color:var(--primary);border:1px solid var(--border-strong);">${r0.modality}</span></td>
             <td>${nPass}/${grp.length} models &ge; 0.50</td>
@@ -4572,7 +4677,7 @@
         }
       }
       // Ligand torsional entropy check
-      if ((rec.modality || "").includes("LIGAND")) {
+      if (/LIGAND|TERNARY|GLUE/i.test(rec.modality || "")) {
         const ha = Number(rec.lig_heavy_atoms || rec.lenB || 0);
         const estRot = ha > 20 ? Math.max(0, Math.round(0.22 * Math.max(0, ha - 8))) : 0;
         const pen = ha >= 50 ? 0.10 * Math.max(0, estRot - 6) : 0.0;
@@ -4581,7 +4686,8 @@
       // Ternary glue bridge check: dG(P1+P2-Lig) - min(dG(P1-Lig), dG(P2-Lig)) — strictly for TERNARY-GLUE complexes with binary partners
       const recModUp = String(rec.modality || "").toUpperCase();
       if ((recModUp === "TERNARY-GLUE" || recModUp.includes("GLUE") || recModUp.includes("TERNARY")) && (rec.chain_pair || "").includes("+") && (rec.chain_pair || "").includes("-")) {
-        const [leftPart, ligPart] = rec.chain_pair.split("-", 2);
+        const _dashIdx = rec.chain_pair.indexOf("-");
+        const leftPart = rec.chain_pair.slice(0, _dashIdx), ligPart = rec.chain_pair.slice(_dashIdx + 1);
         const left = leftPart.split("+");
         if (left.length === 2 && ligPart) {
           const binA = ALL_RESULTS.find(x => x.complex_id === rec.complex_id && (x.chain_pair === `${left[0]}-${ligPart}` || x.chain_pair === `${ligPart}-${left[0]}`));
@@ -5372,7 +5478,10 @@
       const cols = ["model_version","complex_id","chain_pair","modality","loci_a","loci_b","conf_contacts","sha256_id","mode","UIS","UIS_threshold","UIS_margin","threshold_call","binding_class","pattern_id","dG_uni_kcal","dG_prodigy_kcal","dG_phys_kcal","Kd_M","Kd_nM","ipTM","LIS","ipsae","pdockq2","quad_signal_verdict","pDockQ_PAE","pDockQ_coord","mean_intf_pLDDT","mean_intf_PAE_A","BSA_A2","wBSA_A2","intf_residues","nis_total","n_cb8_contacts","salt_bridges","h_bonds","hb_base","hb_2oh","hb_backbone","hydrophobic_contacts","pi_stacking","cation_pi","halogen_bonds","metal_coord_bonds","metal_outer_bonds","covalent_bonds","disulfides","steric_clashes","helical_prolines","proline_warning","f_apolar","elec_density_1000A2","mean_w_intf","lig_burial_pct","pocket_quality","rna_specificity_idx","ternary_partners","cooperativity_balance","top_hotspot","top_hotspot_score","incomplete_atoms_warning"];
       const aliasMap = { loci_a: "lociA", loci_b: "lociB", conf_contacts: "confContactCount" };
       const escCell = (v) => {
-        const s = String(v ?? "");
+        let s = String(v ?? "");
+        if (/^[=+@\t\r]/.test(s) || (s.startsWith("-") && !Number.isFinite(Number(s)))) {
+          s = "'" + s;
+        }
         if (sep === "," && (s.includes(",") || s.includes('"') || s.includes("\n") || s.includes("\r"))) {
           return `"${s.replace(/"/g, '""')}"`;
         }
