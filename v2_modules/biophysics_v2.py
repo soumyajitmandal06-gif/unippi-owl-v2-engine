@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-UniPPI-OWL v2.0 — Tier-1 Biophysical Upgrade Modules (v2.1.2 Forensic-Audit Hardened)
+UniPPI-OWL v2.0 — Tier-1 Biophysical Upgrade Modules (v2.1.3 Forensic-Audit Hardened)
 1. Confidence-Calibrated In-Silico Alanine Scanning (exact per-channel energy + weight/PAE flags)
 2. Multi-Seed AF3 Ensemble Contact-Jaccard Stability (model_0..model_4)
 3. Molecular Glue Ternary Bridge Cooperativity Audit (dG_ternary - dG_binary)

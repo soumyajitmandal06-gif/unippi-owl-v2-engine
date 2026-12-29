@@ -298,12 +298,25 @@ def infer_element(atom_name: str, raw_el: str = "", res_name: str = "") -> str:
     clean = "".join(ch for ch in (atom_name or "") if ch.isalpha()).upper()
     if clean == "CA" and r_clean != "CA":
         return "C"
-    if len(clean) >= 2 and clean[:2] in {"CL", "BR", "MG", "ZN", "FE", "CA", "NA", "CO", "MN", "CU", "NI", "SE"}:
-        if clean[:2] == "CA" and r_clean != "CA":
+    _TWO_LETTER_METALS = {
+        "MG", "ZN", "FE", "CA", "NA", "CO", "MN", "CU", "NI",
+        "CD", "PT", "AU", "HG", "GD", "RU", "OS", "IR", "PD",
+        "MO", "BA", "SR", "LA", "EU", "TB", "YB", "AG", "PB",
+        "BI", "TL", "GA", "IN", "SN", "SB", "CR", "LI", "RB", "CS"
+    }
+    _PHOS_COFACTORS = {
+        "ATP", "ADP", "AMP", "ANP", "GTP", "GDP", "GMP", "GNP",
+        "CTP", "CDP", "CMP", "TTP", "TDP", "TMP", "UTP", "UDP", "UMP", "POP", "PPI"
+    }
+    if len(clean) >= 2 and (clean[:2] in {"CL", "BR", "SE"} or clean[:2] in _TWO_LETTER_METALS):
+        two = clean[:2]
+        if two == "CA" and r_clean != "CA":
             return "C"
-        if clean[:2] in {"CO", "MN", "CU", "NI", "FE", "ZN", "MG", "NA"} and r_clean in STANDARD_AA:
+        if two == "PB" and r_clean in _PHOS_COFACTORS:
+            return "P"
+        if two in _TWO_LETTER_METALS and (r_clean in STANDARD_AA or r_clean in NUCLEOTIDES):
             return clean[:1]
-        return clean[:2]
+        return two
     return clean[:1] if clean else "C"
 
 def deduplicate_altlocs(atoms: List[Atom]) -> List[Atom]:
@@ -1486,7 +1499,7 @@ _METAL_IDEAL_D0 = {
     "CA": {"O": 2.38, "N": 2.48, "S": 2.80},
 }
 _PHOS_O_NAMES = {"OP1", "OP2", "O1P", "O2P", "O1A", "O2A", "O3A", "O1B", "O2B", "O3B", "O1G", "O2G", "O3G"}
-_CAT_METALS_LOCAL = {"MG", "ZN", "MN", "CA", "FE", "CU", "CO", "NI"}
+_CAT_METALS_LOCAL = CATALYTIC_METALS
 _NUC_BASE_HB_LOCAL = {"N1", "N2", "N3", "N4", "N6", "N7", "N9", "O2", "O4", "O6"}
 
 def _metal_hsab_weight(metal_el: str, donor_res, donor_atom, lig_anionic: set) -> float:
@@ -1526,53 +1539,53 @@ def _compute_metal_coord_quality(residues_a, residues_b, pair_weight_fn) -> floa
         if not ions:
             continue
         for ir in ions:
-            ia = ir.atoms[0]
-            m_el = ia.element
-            if m_el not in _CAT_METALS_LOCAL:
-                continue
-            d_cut = 2.65 if m_el in ("ZN", "FE", "CU", "CO", "NI") else 2.75
-            d0_map = _METAL_IDEAL_D0.get(m_el, {"O": 2.10, "N": 2.10, "S": 2.35})
-            bonds = []
-            for pr in partner_list:
-                if math.dist(ir.centroid, pr.centroid) > 16.0:
+            for ia in ir.atoms:
+                m_el = ia.element
+                if m_el not in CATALYTIC_METALS:
                     continue
-                lig_ani = get_ligand_anionic_oxygens(pr) if pr.entity_type == "LIGAND" else set()
-                wij, _ = pair_weight_fn(ir, pr)
-                for pa in pr.atoms:
-                    if pa.element not in ("O", "N", "S"):
+                d_cut = 2.65 if m_el in ("ZN", "FE", "CU", "CO", "NI") else 2.75
+                d0_map = _METAL_IDEAL_D0.get(m_el, {"O": 2.10, "N": 2.10, "S": 2.35})
+                bonds = []
+                for pr in partner_list:
+                    if math.dist(ir.centroid, pr.centroid) > 16.0:
                         continue
-                    d = math.dist((ia.x, ia.y, ia.z), (pa.x, pa.y, pa.z))
-                    if d <= d_cut:
-                        d0 = d0_map.get(pa.element, 2.10)
-                        w_hsab = _metal_hsab_weight(m_el, pr, pa, lig_ani)
-                        f_dist = math.exp(-max(0.0, abs(d - d0) - 0.04) / 0.60)
-                        bonds.append((wij * w_hsab * f_dist, (pa.x - ia.x, pa.y - ia.y, pa.z - ia.z)))
-            if not bonds:
-                continue
-            chem_sum = sum(b[0] for b in bonds)
-            f_ang = 1.0
-            n_b = len(bonds)
-            if n_b >= 2:
-                is_oct = (m_el in ("MG", "CA", "MN")) or (n_b >= 5)
-                devs = []
-                for i in range(n_b):
-                    v1 = bonds[i][1]
-                    l1 = math.hypot(*v1)
-                    if l1 < 1e-4:
-                        continue
-                    for j in range(i + 1, n_b):
-                        v2 = bonds[j][1]
-                        l2 = math.hypot(*v2)
-                        if l2 < 1e-4:
+                    lig_ani = get_ligand_anionic_oxygens(pr) if pr.entity_type == "LIGAND" else set()
+                    wij, _ = pair_weight_fn(ir, pr)
+                    for pa in pr.atoms:
+                        if pa.element not in ("O", "N", "S"):
                             continue
-                        cos_t = max(-1.0, min(1.0, (v1[0]*v2[0] + v1[1]*v2[1] + v1[2]*v2[2]) / (l1 * l2)))
-                        ang = math.degrees(math.acos(cos_t))
-                        dev = min(abs(ang - 90.0), abs(ang - 180.0)) if is_oct else abs(ang - 109.5)
-                        devs.append(dev)
-                if devs:
-                    mean_dev = sum(devs) / len(devs)
-                    f_ang = clamp(1.0 - 0.008 * max(0.0, mean_dev - 2.0), 0.72, 1.0)
-            total_eff += chem_sum * f_ang
+                        d = math.dist((ia.x, ia.y, ia.z), (pa.x, pa.y, pa.z))
+                        if d <= d_cut:
+                            d0 = d0_map.get(pa.element, 2.10)
+                            w_hsab = _metal_hsab_weight(m_el, pr, pa, lig_ani)
+                            f_dist = math.exp(-max(0.0, abs(d - d0) - 0.04) / 0.60)
+                            bonds.append((wij * w_hsab * f_dist, (pa.x - ia.x, pa.y - ia.y, pa.z - ia.z)))
+                if not bonds:
+                    continue
+                chem_sum = sum(b[0] for b in bonds)
+                f_ang = 1.0
+                n_b = len(bonds)
+                if n_b >= 2:
+                    is_oct = (m_el in ("MG", "CA", "MN")) or (n_b >= 5)
+                    devs = []
+                    for i in range(n_b):
+                        v1 = bonds[i][1]
+                        l1 = math.hypot(*v1)
+                        if l1 < 1e-4:
+                            continue
+                        for j in range(i + 1, n_b):
+                            v2 = bonds[j][1]
+                            l2 = math.hypot(*v2)
+                            if l2 < 1e-4:
+                                continue
+                            cos_t = max(-1.0, min(1.0, (v1[0]*v2[0] + v1[1]*v2[1] + v1[2]*v2[2]) / (l1 * l2)))
+                            ang = math.degrees(math.acos(cos_t))
+                            dev = min(abs(ang - 90.0), abs(ang - 180.0)) if is_oct else abs(ang - 109.5)
+                            devs.append(dev)
+                    if devs:
+                        mean_dev = sum(devs) / len(devs)
+                        f_ang = clamp(1.0 - 0.008 * max(0.0, mean_dev - 2.0), 0.72, 1.0)
+                total_eff += chem_sum * f_ang
     return total_eff
 
 def _detect_nucleic_duplex_units(chains: Dict[str, List]) -> List[List[str]]:
@@ -3267,7 +3280,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.2): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.3): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")
