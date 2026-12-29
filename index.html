@@ -797,27 +797,64 @@
 </head>
 <body>
 
+  <div class="inst-bar">
+    <div class="inst-bar-inner">
+      <div><strong>UNIPPI-OWL RESOURCE</strong> &nbsp;·&nbsp; <span>Department of Biochemistry · Central University of Rajasthan</span></div>
+      <div><span>Client-Side Biophysical Auditing · Zero Server Uploads</span></div>
+    </div>
+  </div>
+
   <header class="resource-nav">
     <div class="resource-nav-inner">
-      <a class="wordmark" href="#top" onclick="switchWorkspaceTab('auditor')"><strong>UniPPI-OWL</strong><span>v2.0.5</span></a>
+      <a class="wordmark" href="#top" onclick="switchWorkspaceTab('auditor')"><strong>UniPPI-OWL v2</strong><span>v2.0.6</span></a>
       <nav class="resource-links" aria-label="UniPPI-OWL">
         <a href="#top" data-nav="auditor" class="active" onclick="switchWorkspaceTab('auditor', true); return false;">3D Auditor</a>
         <a href="#top" data-nav="studio" onclick="switchWorkspaceTab('studio', true); return false;">X vs. Y Studio</a>
         <a href="#top" data-nav="diff" onclick="switchWorkspaceTab('diff', true); return false;">Ensemble Diff</a>
-        <a href="#top" data-nav="about" onclick="switchWorkspaceTab('about', true); return false;">Method &amp; CLI</a>
+        <a href="#top" data-nav="about" onclick="switchWorkspaceTab('about', true); return false;">Method, Scope &amp; CLI</a>
       </nav>
     </div>
   </header>
 
-  <main id="top" style="padding-top:20px;">
+  <main id="top">
+    <section class="hero" id="about">
+      <div>
+        <div class="eyebrow">MULTI-MODAL STRUCTURE-TO-AFFINITY &amp; INTERFACE AUDITING</div>
+        <h1>UniPPI-OWL</h1>
+        <h2>Universal Protein–Protein, Protein–RNA/DNA, Small-Molecule &amp; Ternary Glue Resource</h2>
+        <p class="lead">A zero-server browser and CLI framework that computes <strong>binding free energy (ΔG<sub>uni</sub>, K<sub>d</sub>, UIS)</strong>, confidence-weighted buried surface area (<strong>wBSA</strong>), and atomic contact maps directly from <strong>AlphaFold 3 <code>.zip</code> / <code>.cif</code> + <code>.json</code></strong> or experimental <strong>PDB/mmCIF</strong> structures.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#analyze" onclick="switchWorkspaceTab('auditor')">Analyze a structure</a>
+          <a class="btn btn-secondary" href="#tabPanelAbout" onclick="switchWorkspaceTab('about', true); return false;">Method &amp; Scope</a>
+        </div>
+      </div>
+
+      <aside class="model-card" aria-label="UniPPI-v2.0 model summary">
+        <div class="model-card-head"><span>UniPPI-v2.0 at a glance</span><span>CLIENT-SIDE</span></div>
+        <div class="model-row"><span>Modalities</span><strong>PPI · RNA/DNA · Ligand · Metal · Glue</strong></div>
+        <div class="model-row"><span>IDR protection</span><strong>w<sub>i,j</sub> PAE Damping + Local LIS</strong></div>
+        <div class="model-row"><span>Decision threshold</span><strong>UIS ≥ 0.5000 (High: 0.6500)</strong></div>
+        <div class="model-row"><span>CLI ↔ Browser parity</span><strong>100% Exact (Zero Drift)</strong></div>
+        <div class="model-row"><span>Data privacy</span><strong>100% Local RAM · No Uploads</strong></div>
+      </aside>
+    </section>
+
     <div id="advancedToolActiveBanner" style="display:none; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 14px; margin-bottom:14px; background:var(--primary-soft); border:1px solid #bae6fd; border-radius:8px; font-size:12.5px;">
       <span>Viewing: <strong id="advancedToolActiveName">Tool</strong></span>
       <button class="btn btn-secondary btn-sm" type="button" onclick="switchWorkspaceTab('auditor')">&larr; Back to 3D Auditor</button>
     </div>
 
-    <div id="tabPanelAuditor" style="display:flex; flex-direction:column; gap:20px;">
+    <div id="tabPanelAuditor" style="display:flex; flex-direction:column; gap:24px;">
 
-    <section class="card" id="analyze" style="padding:22px 24px;">
+    <section class="card" id="analyze">
+      <div class="card-head">
+        <div>
+          <div class="section-kicker">End-to-End AlphaFold3 Server &amp; Experimental Batch Pipeline</div>
+          <h2>1. Upload Structure Model(s) (.ZIP / .CIF / .PDB + .JSON)</h2>
+          <p style="color:var(--text-muted); font-size:13.5px;">UniPPI-OWL is a post-prediction biophysical auditing engine: generate 3D complexes from full-length amino acid sequences in <strong>AlphaFold3 Server</strong> (or ColabFold / Boltz-1 / X-ray PDB), then upload the resulting <code>.cif</code>/<code>.pdb</code> coordinates and companion <code>.json</code> confidence files below as a batch.</p>
+        </div>
+      </div>
+
       <div class="dropzone" id="dropzone" style="padding:26px 20px;">
         <div style="font-weight:700; font-size:16px; color:var(--text-main); margin-bottom:14px;">Drop or Upload Structure (<code>.zip</code>, <code>.cif</code>, <code>.pdb</code>, <code>.json</code>)</div>
         <div style="display:flex; justify-content:center; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
@@ -899,6 +936,7 @@
         <div>
           <div class="section-kicker">Master Screening Leaderboard</div>
           <h2>Ranked Biomolecular Interfaces (<span id="complexCountLabel">0</span>)</h2>
+          <p style="color:var(--text-muted); font-size:13px;">Click any model row below to inspect its step-by-step mathematical derivation, 3D interface structure, residue-by-residue contact list, and vector maps.</p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-secondary btn-sm" onclick="downloadMasterCSV()">Download Master CSV</button>
