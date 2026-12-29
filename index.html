@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="unippi-owl-build" content="2.1.0" />
+  <meta name="unippi-owl-build" content="2.1.2" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
@@ -915,6 +915,13 @@
           </label>
           <label><span class="param-label-text">Partner Grouping</span>
             <input type="text" id="partnerGroupInput" placeholder="e.g. H+L:A or A+B:C+D" onchange="updateParamSummaryLabel(true); recomputeActiveSuite()">
+          </label>
+          <label><span class="param-label-text">Confidence Mode</span>
+            <select id="modeOverrideSelect" onchange="updateParamSummaryLabel(true); recomputeActiveSuite()">
+              <option value="auto" selected>Auto-Detect</option>
+              <option value="exp">Experimental (Mode C)</option>
+              <option value="pred">Predicted Coord (Mode B)</option>
+            </select>
           </label>
           <label style="justify-content:center;"><span class="param-label-text">Multi-File Docking Mode</span>
             <span style="display:flex; align-items:center; gap:6px; font-weight:600; color:var(--text-main); padding:6px 0;">
@@ -2112,7 +2119,8 @@
         salt_mM: readNum("ionicInput", 150.0, 10.0, 1000.0, "Ionic strength (mM NaCl)"),
         prolinePenalty: readNum("prolinePenaltyInput", 0.0, 0.0, 3.0, "Helical Proline penalty"),
         splitSpec: (typeof document !== "undefined" ? (document.getElementById("splitChainInput")?.value || "").trim() : ""),
-        partnerGroups: (typeof document !== "undefined" ? (document.getElementById("partnerGroupInput")?.value || "").trim() : "")
+        partnerGroups: (typeof document !== "undefined" ? (document.getElementById("partnerGroupInput")?.value || "").trim() : ""),
+        forceMode: (typeof document !== "undefined" ? (document.getElementById("modeOverrideSelect")?.value || "auto").trim() : "auto")
       };
     }
 
@@ -2407,15 +2415,42 @@
 
       if (ext.endsWith(".cif") || ext.endsWith(".mmcif") || text.includes("_atom_site.")) {
         let inLoop = false, headers = [];
+        let inExptlLoop = false, exptlHeaders = [];
+        let firstModelNum = null;
         for (const rawLine of lines) {
           const s = rawLine.trim();
           if (!s || s.startsWith("#")) {
             if (inLoop && atoms.length > 0) inLoop = false;
+            if (inExptlLoop) inExptlLoop = false;
             continue;
           }
-          if (s.startsWith("_exptl.method") && s.split(/\s+/)[0] === "_exptl.method") { const exVal = s.split(/\s+/).slice(1).join(" ").replace(/^['"]|['"]$/g, ""); if (exVal && exVal !== "?" && exVal !== ".") meta.method = exVal; }
+          if (s.startsWith("_exptl.method") && s.split(/\s+/)[0] === "_exptl.method") {
+            const exVal = s.split(/\s+/).slice(1).join(" ").replace(/^['"]|['"]$/g, "");
+            if (exVal && exVal !== "?" && exVal !== ".") { meta.method = exVal; continue; }
+          }
           if (s.startsWith("_ma_qa_metric")) meta.has_qa_header = "TRUE";
-          if (s === "loop_") { inLoop = false; headers = []; continue; }
+          if (s === "loop_") { inLoop = false; headers = []; inExptlLoop = false; exptlHeaders = []; continue; }
+          if (s.startsWith("_exptl.") && s.split(/\s+/).length === 1) {
+            inExptlLoop = true;
+            exptlHeaders.push(s.split(".")[1].trim());
+            continue;
+          }
+          if (inExptlLoop && exptlHeaders.length > 0) {
+            if (s.startsWith("_") || s.startsWith("data_")) { inExptlLoop = false; }
+            else {
+              const exToks = tokenizeCIFLine(s);
+              if (exToks.length === exptlHeaders.length) {
+                const exRow = {};
+                for (let k = 0; k < exptlHeaders.length; k++) exRow[exptlHeaders[k]] = exToks[k];
+                const mVal = (exRow["method"] || "").replace(/^['"]|['"]$/g, "");
+                if (mVal && mVal !== "?" && mVal !== ".") {
+                  if (meta.method === "UNKNOWN") meta.method = mVal;
+                  else if (!meta.method.includes(mVal)) meta.method = `${meta.method}; ${mVal}`;
+                }
+              }
+              continue;
+            }
+          }
           if (s.startsWith("_atom_site.")) {
             inLoop = true;
             headers.push(s.split(".")[1].trim());
@@ -2433,7 +2468,10 @@
             let alt = row["label_alt_id"] || ".";
             if (alt === "." || alt === "?") alt = "";
             const modelNum = row["pdbx_PDB_model_num"] || "1";
-            if (!["1",".","?"].includes(modelNum)) continue;
+            if (modelNum !== "." && modelNum !== "?") {
+              if (firstModelNum === null) firstModelNum = modelNum;
+              else if (modelNum !== firstModelNum) continue;
+            }
             let name = (row["label_atom_id"] || row["auth_atom_id"] || "CA").trim();
             if (name.length >= 2 && name[0] === name[name.length-1] && (name[0] === "'" || name[0] === '"')) name = name.slice(1, -1);
             if (resName === "GLY" && name === "CB") continue;
@@ -2462,7 +2500,7 @@
             const alt = line.slice(16,17).trim();
             const name = line.slice(12,16).trim();
             if (resName === "GLY" && name === "CB") continue;
-            const chainId = line.slice(21,22).trim() || "A";
+            const chainId = line.slice(21,22).trim();
             const parsedSeqP = parseInt(line.slice(22,26).trim() || "0", 10);
             const resSeq = Number.isNaN(parsedSeqP) ? 0 : parsedSeqP;
             const ins = line.slice(26,27).trim();
@@ -2474,6 +2512,11 @@
             atoms.push({ serial: parseInt(line.slice(6,11).trim()||"0",10), name, altLoc: alt, resName, chainId, resSeq, ins, x, y, z, occ: Number.isFinite(occ) ? occ : 1.0, bfac: Number.isFinite(bfac) ? bfac : 0.0, element, isHet: line.startsWith("HETATM") });
           }
         }
+      }
+      if (atoms.some(a => a.chainId === "")) {
+        const usedChains = new Set(atoms.filter(a => a.chainId).map(a => a.chainId));
+        const blankChain = usedChains.has("A") ? "_" : "A";
+        for (const a of atoms) { if (a.chainId === "") a.chainId = blankChain; }
       }
       return { atoms: deduplicateAltlocsJS(atoms), meta };
     }
@@ -3263,7 +3306,7 @@
           wHp += wij*effHpW; wPi += wij*pPi; wPiRna += wij*pPiW; wCatPi += wij*pCatPi; wXb += wij*pXb; wMetalCoord += wij*effMcoord; wMetalOuter += wij*effMouter; wClash += wij*effClash;
 
           contacts.push({
-            resA: `${ra.chainId}:${ra.resName}${ra.resSeq}`, resB: `${rb.chainId}:${rb.resName}${rb.resSeq}`,
+            resA: `${ra.chainId}:${ra.resName}${ra.resSeq}${ra.ins || ""}`, resB: `${rb.chainId}:${rb.resName}${rb.resSeq}${rb.ins || ""}`,
             resSeqA: ra.resSeq, resSeqB: rb.resSeq, coordA: ra.cbCoord, coordB: rb.cbCoord,
             minDist: Number(minD.toFixed(2)), pae: Number(pairPae.toFixed(2)), weight: Number(wij.toFixed(3)),
             sb: effSbCnt, hb: effHb, hbBase: effHbBase, hb2oh: effHb2oh, hbBb: effHbBb,
@@ -3955,7 +3998,8 @@
           const stemOk = !cleanStem || j.lower.includes(cleanStem) || structEntries.length === 1;
           return idxOk && stemOk;
         });
-        const activeJsons = matchedJsons.length ? matchedJsons : (structEntries.length === 1 ? jsonParsed : []);
+        const isExpHeader = ["X-RAY", "DIFFRACTION", "ELECTRON MICROSCOPY", "NMR"].some(k => String(meta.method || "").toUpperCase().includes(k));
+        const activeJsons = isExpHeader ? [] : (matchedJsons.length ? matchedJsons : (structEntries.length === 1 ? jsonParsed : []));
 
         let iptm = null, chainPairIptm = null, paeMat = null, hasJson = false;
         const pairedNames = [];
@@ -4004,7 +4048,8 @@
           }
         }
 
-        const mode = detectConfidenceModeJS(ordered, meta, hasJson, paeMat);
+        const _fm = getValidatedPhysicsParams(false).forceMode || "auto";
+        const mode = (_fm === "exp") ? "MODE_C_EXP_CRYSTAL" : ((_fm === "pred") ? "MODE_B_PRED_COORD" : detectConfidenceModeJS(ordered, meta, hasJson, paeMat));
         queueLogs.push(
           `<div><strong>${escapeHtml(sf.name)}</strong> (${cIds.map(c=>`${escapeHtml(c)}:${chains[c].length}`).join(", ")}) &leftrightarrow; JSON: <strong>${pairedNames.length ? [...new Set(pairedNames)].map(escapeHtml).join(" + ") : "None (Coordinate Mode)"}</strong> · Regime: <span style="color:var(--primary); font-weight:700;">${escapeHtml(mode)}</span></div>`
         );

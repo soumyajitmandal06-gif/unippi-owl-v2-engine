@@ -360,7 +360,7 @@ def parse_pdb_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                     name = line[12:16].strip()
                     if res_name == "GLY" and name == "CB":
                         continue
-                    chain_id = line[21:22].strip() or "A"
+                    chain_id = line[21:22].strip()
                     res_seq = int(line[22:26].strip() or 0)
                     ins_code = line[26:27].strip()
                     x = float(line[30:38].strip())
@@ -380,7 +380,43 @@ def parse_pdb_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                     ))
                 except ValueError:
                     continue
+    if any(a.chain_id == "" for a in atoms):
+        used_chains = {a.chain_id for a in atoms if a.chain_id}
+        blank_chain = "_" if "A" in used_chains else "A"
+        for a in atoms:
+            if a.chain_id == "":
+                a.chain_id = blank_chain
     return deduplicate_altlocs(atoms), meta
+
+def _tokenize_mmcif_line(line: str) -> List[str]:
+    """CIF 1.1 compliant line tokenizer: apostrophes inside unquoted tokens (e.g. O2', C1') are literal characters."""
+    tokens: List[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        while i < n and line[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        ch = line[i]
+        if ch in ("'", '"'):
+            q = ch
+            i += 1
+            start = i
+            while i < n:
+                if line[i] == q and (i + 1 >= n or line[i + 1].isspace()):
+                    break
+                i += 1
+            tokens.append(line[start:i])
+            if i < n and line[i] == q:
+                i += 1
+        else:
+            start = i
+            while i < n and not line[i].isspace():
+                i += 1
+            tokens.append(line[start:i])
+    return tokens
+
 
 def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
     atoms: List[Atom] = []
@@ -390,23 +426,49 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
 
     in_atom_loop = False
     atom_headers: List[str] = []
+    in_exptl_loop = False
+    exptl_headers: List[str] = []
+    first_model_num: Optional[str] = None
 
     for line in lines:
         s = line.strip()
         if not s or s.startswith("#"):
             if in_atom_loop and atoms:
                 in_atom_loop = False
+            if in_exptl_loop:
+                in_exptl_loop = False
             continue
         if s.startswith("_exptl.method") and s.split()[0] == "_exptl.method":
             parts_ex = s.split(None, 1)
             if len(parts_ex) == 2 and parts_ex[1].strip("'\"") not in ("?", "."):
                 meta["method"] = parts_ex[1].strip("'\"")
+                continue
         if s.startswith("_ma_qa_metric"):
             meta["has_qa_header"] = "TRUE"
         if s == "loop_":
             in_atom_loop = False
             atom_headers = []
+            in_exptl_loop = False
+            exptl_headers = []
             continue
+        if s.startswith("_exptl.") and len(s.split()) == 1:
+            in_exptl_loop = True
+            exptl_headers.append(s.split(".", 1)[1].strip())
+            continue
+        if in_exptl_loop and exptl_headers:
+            if s.startswith("_") or s.startswith("data_"):
+                in_exptl_loop = False
+            else:
+                ex_toks = _tokenize_mmcif_line(s)
+                if len(ex_toks) == len(exptl_headers):
+                    ex_row = dict(zip(exptl_headers, ex_toks))
+                    m_val = ex_row.get("method", "").strip("'\"")
+                    if m_val and m_val not in ("?", "."):
+                        if meta["method"] == "UNKNOWN":
+                            meta["method"] = m_val
+                        elif m_val not in meta["method"]:
+                            meta["method"] = f"{meta['method']}; {m_val}"
+                continue
         if s.startswith("_atom_site."):
             in_atom_loop = True
             atom_headers.append(s.split(".")[1].strip())
@@ -415,7 +477,7 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
             if s.startswith("_"):
                 in_atom_loop = False
                 continue
-            tokens = shlex.split(s)
+            tokens = _tokenize_mmcif_line(s)
             if len(tokens) != len(atom_headers):
                 continue
             row = dict(zip(atom_headers, tokens))
@@ -428,8 +490,11 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
             if alt_loc in (".", "?"):
                 alt_loc = ""
             model_num = row.get("pdbx_PDB_model_num", "1")
-            if model_num not in ("1", ".", "?"):
-                continue
+            if model_num not in (".", "?"):
+                if first_model_num is None:
+                    first_model_num = model_num
+                elif model_num != first_model_num:
+                    continue
             try:
                 serial = int(row.get("id", "0"))
                 name = row.get("label_atom_id", row.get("auth_atom_id", "CA")).strip()
@@ -1970,8 +2035,8 @@ def analyze_interface_pair(
             w_clash += w_ij * eff_clash
 
             residue_contact_log.append({
-                "res_a": f"{ra.chain_id}:{ra.res_name}{ra.res_seq}",
-                "res_b": f"{rb.chain_id}:{rb.res_name}{rb.res_seq}",
+                "res_a": f"{ra.chain_id}:{ra.res_name}{ra.res_seq}{ra.ins_code}",
+                "res_b": f"{rb.chain_id}:{rb.res_name}{rb.res_seq}{rb.ins_code}",
                 "cat_pi": pair_catpi,
                 "x_bond": pair_xb,
                 "metal_coord": eff_mcoord,
@@ -2207,23 +2272,39 @@ def analyze_interface_pair(
     custom_mut_results: List[Dict] = []
     foldx_mutations: List[str] = []
 
-    parsed_custom: Dict[Tuple[str, int], List[Tuple[str, str]]] = {}
+    parsed_custom: Dict[Tuple[str, int, str], List[Tuple[str, str]]] = {}
     if custom_mutations:
+        _aa3_pat = "|".join(sorted(STANDARD_AA))
+        _sep_re = re.compile(r"^(.*?)(?:->|>|/|:)([A-Z]{1,3})$")
+        _lhs_re = re.compile(r"^([A-Z]{1,3})?(-?\d+)([A-Z]?)$")
+        _compact_re = re.compile(rf"^([A-Z]{{1,3}})?(-?\d+)([A-Z]?)({_aa3_pat}|[ACDEFGHIKLMNPQRSTVWY])$")
         for m_str in custom_mutations:
             s_clean = m_str.strip().upper()
             if not s_clean or ":" not in s_clean:
                 continue
-            parts = s_clean.split(":")
-            c_target, rest = parts[0], parts[1]
-            digits = "".join(ch for ch in rest if ch.isdigit())
-            if not digits:
-                continue
-            r_num = int(digits)
-            wt_raw = rest.split(digits)[0].strip(":")
+            c_target, rest = s_clean.split(":", 1)
+            c_target = c_target.strip()
+            rest = rest.strip()
+            m_sep = _sep_re.match(rest)
+            if m_sep:
+                lhs, tail = m_sep.group(1).strip(), m_sep.group(2).strip()
+                m_lhs = _lhs_re.match(lhs)
+                if not m_lhs:
+                    continue
+                wt_raw = (m_lhs.group(1) or "").strip()
+                r_num = int(m_lhs.group(2))
+                ins_req = (m_lhs.group(3) or "").strip()
+            else:
+                m_cmp = _compact_re.match(rest)
+                if not m_cmp:
+                    continue
+                wt_raw = (m_cmp.group(1) or "").strip()
+                r_num = int(m_cmp.group(2))
+                ins_req = (m_cmp.group(3) or "").strip()
+                tail = m_cmp.group(4).strip()
             wt_r = ONE_TO_THREE.get(wt_raw, wt_raw)
-            tail = rest.split(digits)[-1].strip(":")
             mut_3 = ONE_TO_THREE.get(tail, tail if tail in STANDARD_AA else "ALA")
-            parsed_custom.setdefault((c_target, r_num), []).append((wt_r if wt_r in STANDARD_AA else "", mut_3))
+            parsed_custom.setdefault((c_target, r_num, ins_req), []).append((wt_r if wt_r in STANDARD_AA else "", mut_3))
 
     for chain_list in (residues_a, residues_b):
         for r_idx, r in enumerate(chain_list):
@@ -2236,13 +2317,14 @@ def analyze_interface_pair(
             f_buried = max(0.0, (free_s - sasa_comp_eff.get(r.key, 0.0)) / free_s) if free_s > 1.0 else 0.0
             fx_chain = chain_remap.get(r.chain_id, r.chain_id[:1]) if chain_remap else r.chain_id[:1]
 
-            if r.entity_type == "PROTEIN" and (r.chain_id.upper(), r.res_seq) in parsed_custom:
-                for wt_req, target_aa in [x for x in parsed_custom[(r.chain_id.upper(), r.res_seq)] if not x[0] or x[0] == cname]:
+            mut_key = (r.chain_id.upper(), r.res_seq, r.ins_code.upper())
+            if r.entity_type == "PROTEIN" and mut_key in parsed_custom:
+                for wt_req, target_aa in [x for x in parsed_custom[mut_key] if not x[0] or x[0] == cname]:
                     ddg_val = round(evaluate_custom_mutation_ddg(cname, target_aa, c_info, f_buried, in_helix) * (1.0 if cname == "PRO" else residue_plateau_conf(r)), 2)
                     dg_mut_est = round(clamp(dg_uni + ddg_val, -22.0, 5.0), 2)
                     kd_mut_nm = round(math.exp(dg_mut_est / (R_GAS_KCAL * temp_k)) * 1e9, 2)
                     custom_mut_results.append({
-                        "mutation": f"{r.chain_id}:{cname}{r.res_seq}->{target_aa}",
+                        "mutation": f"{r.chain_id}:{cname}{r.res_seq}{r.ins_code}->{target_aa}",
                         "ddG_kcal": ddg_val,
                         "dG_mut_kcal": dg_mut_est,
                         "Kd_mut_nM": kd_mut_nm,
@@ -2257,7 +2339,7 @@ def analyze_interface_pair(
             if priority_score >= 0.35 or f_buried >= 0.10:
                 tier = "CRITICAL_HOTSPOT" if priority_score >= 2.0 else ("STRONG_HOTSPOT" if priority_score >= 1.0 else "SUPPORTING")
                 hotspots.append({
-                    "residue": f"{r.chain_id}:{cname}{r.res_seq}",
+                    "residue": f"{r.chain_id}:{cname}{r.res_seq}{r.ins_code}",
                     "priority_score": priority_score,
                     "buried_frac": round(f_buried, 3),
                     "wSB": round(c_info["sb"], 2),
@@ -3185,7 +3267,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.0): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.2): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")
@@ -3199,8 +3281,22 @@ def main():
     parser.add_argument("--split-chain", type=str, default=None, help="Split one chain into 2 domains (e.g. A:1-236,237-406 or A:236)")
     parser.add_argument("--partner-groups", "--group", type=str, default=None, help="Score custom multi-chain partner groups (e.g. H+L:A or A+B:C+D)")
     parser.add_argument("--diff-b", type=str, default=None, help="Second structure/.zip/folder (Condition B) for Welch t-test, Hedges' g & Contact Rewiring diff")
+    parser.add_argument("--mode", type=str, default="auto", choices=["auto", "exp", "pred", "MODE_A_PRED_FULL", "MODE_B_PRED_COORD", "MODE_C_EXP_CRYSTAL"], help="Confidence mode override (default: auto; use 'exp' for headerless Cryo-EM/X-ray PDBs)")
     parser.add_argument("--generate-demo", type=str, metavar="DEMO_DIR", help="Generate 6-complex benchmark demo suite")
     args = parser.parse_args()
+
+    _bad_p = []
+    if not math.isfinite(args.temp) or args.temp <= 0.0:
+        _bad_p.append(f"--temp={args.temp} (must be > 0 K)")
+    if not math.isfinite(args.ph) or args.ph < 0.0 or args.ph > 14.0:
+        _bad_p.append(f"--ph={args.ph} (must be in [0, 14])")
+    if not math.isfinite(args.ionic_strength) or args.ionic_strength < 0.0:
+        _bad_p.append(f"--salt={args.ionic_strength} (must be >= 0 mM)")
+    if not math.isfinite(args.cutoff) or args.cutoff <= 0.0:
+        _bad_p.append(f"--cutoff={args.cutoff} (must be > 0 A)")
+    if _bad_p:
+        print(f"[UniPPI-CLI ERROR] Physically invalid parameter(s): {', '.join(_bad_p)}", file=sys.stderr)
+        sys.exit(2)
 
     if args.generate_demo:
         generate_benchmark_suite(args.generate_demo)
@@ -3225,7 +3321,7 @@ def main():
                 ionic_mM=args.ionic_strength, ph_val=args.ph,
                 cutoff_a=args.cutoff, proline_penalty=args.proline_penalty,
                 custom_mutations=custom_mut_list, split_chain=args.split_chain,
-                partner_groups=args.partner_groups
+                partner_groups=args.partner_groups, force_mode=args.mode
             )
             all_records.extend(recs)
     finally:

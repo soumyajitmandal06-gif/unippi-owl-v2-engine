@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-UniPPI-OWL v2.0 — Tier-2 Structure-Aware pLM Residual Inference Engine (v2.1.0 Hardened)
+UniPPI-OWL v2.0 — Tier-2 Structure-Aware pLM Residual Inference Engine (v2.1.2 Hardened)
 Extracts 6.0 A interface sequences directly from unippi_v1_core structures (zero BioPython required),
 computes symmetry-invariant ESM-2 interface embeddings on GPU (or CPU fallback), and applies the
 trained Ridge+MLP residual head to refine Tier-1 dG_v1 -> dG_v2_tier2 & Kd_v2_tier2_nM.
-Security & robustness upgrades (v2.1.0):
+Security & robustness upgrades (v2.1.2):
   - Restricted safe Unpickler whitelist (blocks arbitrary code execution in untrusted .pkl files)
   - Interface-centered 1022-aa sliding window for long chains (>1022 aa) with explicit truncation flag
   - Overflow-safe exp clamping for Kd_v2_tier2_nM
