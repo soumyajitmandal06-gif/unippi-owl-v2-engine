@@ -142,8 +142,15 @@ def compute_ensemble_jaccard(model_records: List[Dict[str, Any]], chain_pair: st
         contacts = rec.get("contacts") or []
         cset = {f"{c.get('res_a') or c.get('resA')}-{c.get('res_b') or c.get('resB')}" for c in contacts if (c.get("res_a") or c.get("resA"))}
         seed_sets.append((model_id, cset))
-        if rec.get("UIS") is not None: uis_vals.append(float(rec["UIS"]))
-        if rec.get("dG_uni_kcal") is not None: dg_vals.append(float(rec["dG_uni_kcal"]))
+        for _k, _dst in (("UIS", uis_vals), ("dG_uni_kcal", dg_vals)):
+            _v = rec.get(_k)
+            if _v is not None:
+                try:
+                    _fv = float(_v)
+                    if math.isfinite(_fv):
+                        _dst.append(_fv)
+                except (TypeError, ValueError):
+                    pass
     n = len(seed_sets)
     if n < 2:
         return {"chain_pair": chain_pair, "n_models": n, "mean_jaccard": None, "min_jaccard": None,

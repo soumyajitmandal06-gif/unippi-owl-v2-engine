@@ -806,7 +806,7 @@
 
   <header class="resource-nav">
     <div class="resource-nav-inner">
-      <a class="wordmark" href="#top" onclick="switchWorkspaceTab('auditor')"><strong>UniPPI-OWL v2</strong><span>v2.0.6</span></a>
+      <a class="wordmark" href="#top" onclick="switchWorkspaceTab('auditor')"><strong>UniPPI-OWL v2</strong><span>v2.0.7</span></a>
       <nav class="resource-links" aria-label="UniPPI-OWL">
         <a href="#top" data-nav="auditor" class="active" onclick="switchWorkspaceTab('auditor', true); return false;">3D Auditor</a>
         <a href="#top" data-nav="studio" onclick="switchWorkspaceTab('studio', true); return false;">X vs. Y Studio</a>
@@ -1736,7 +1736,7 @@
       return n === null ? defVal : Math.max(0.0, Math.min(31.75, n));
     }
     const NUCLEOTIDES = new Set(["A","C","G","U","DA","DC","DG","DT","ADE","CYT","GUA","THY","URA"]);
-    const CRYSTAL_BUFFER_JUNK = new Set(["HOH","WAT","DOD","GOL","EDO","PEG","PGE","PG4","1PE","P6G","MPD","SO4","PO4","CL","NA","K","ACT","ACY","DMS","MES","TRS","CIT","FMT","NO3","BR","IOD","IPA","EOH","BU1","BME","NH4","CAC","IMD","EPE","HEP","TAR","TLA","SUC","MLI"]);
+    const CRYSTAL_BUFFER_JUNK = new Set(["HOH","WAT","DOD","GOL","EDO","PEG","PGE","PG4","1PE","2PE","PE4","P6G","MPD","SO4","PO4","CL","NA","K","ACT","ACY","DMS","MES","TRS","CIT","FMT","NO3","BR","IOD","IPA","EOH","BU1","BME","NH4","CAC","IMD","EPE","HEP","TAR","TLA","SUC","MLI","STE","OLC","OLA","OLB","PLM","MYR","LMT","DMU","BOG","BNG","NGZ","OGG","C8E","C10","LDA","LDAO","SDS","F09"]);
     const METAL_CLUSTERS = new Set(["SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX"]);
     const CATALYTIC_METALS = new Set(["MG","ZN","MN","CA","FE","CU","CO","NI","SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX"]);
     const GLYCAN_RESNAMES = new Set(["NAG","MAN","BMA","FUC","SIA","NDG","GLC","GAL","FUL","BGC","A2G","NGA","XYS","SUC","TRE","MAL"]);
@@ -2492,33 +2492,58 @@
           const polyAtoms = [];
           for (const pr of polyRes) for (const pa of pr.atoms) polyAtoms.push(pa);
           const keptPoly = [...polyRes];
-          const detachedHet = [];
+          let candHet = [];
           for (const hr of hetRes) {
             if (CRYSTAL_BUFFER_JUNK.has(hr.resName)) continue;
             if (hr.entityType === "ION" && !CATALYTIC_METALS.has(hr.resName)) continue;
-            let isCovAttached = false;
-            if (hr.entityType === "LIGAND" && !LIPID_DETERGENT_EXCLUDED_GLUE.has(hr.resName)) {
-              const aNames = new Set(hr.atoms.map(ha => ha.name));
-              const isPolymerMod = (polyType === "PROTEIN")
-                ? (Object.prototype.hasOwnProperty.call(MODIFIED_AA_MAP, hr.resName) || (aNames.has("N") && aNames.has("CA") && aNames.has("C")))
-                : (Object.prototype.hasOwnProperty.call(MODIFIED_NUC_MAP, hr.resName) || (aNames.has("P") && (aNames.has("C4'") || aNames.has("O3'") || aNames.has("C3'"))));
-              if (isPolymerMod) {
-                for (const ha of hr.atoms) {
-                  for (const pa of polyAtoms) {
-                    const dx = ha.x - pa.x, dy = ha.y - pa.y, dz = ha.z - pa.z;
-                    if (dx*dx + dy*dy + dz*dz <= 3.4225) { isCovAttached = true; break; }
+            // Flaw #2: Filter single-residue covalently linked PTM glycan stubs (<= 2.6 A to protein)
+            if (polyType === "PROTEIN" && hr.entityType === "LIGAND" && GLYCAN_RESNAMES.has(hr.resName)) {
+              let isGlycanStub = false;
+              for (const ha of hr.atoms) {
+                for (const pa of polyAtoms) {
+                  const dx = ha.x - pa.x, dy = ha.y - pa.y, dz = ha.z - pa.z;
+                  if (dx*dx + dy*dy + dz*dz <= 6.76) { isGlycanStub = true; break; }
+                }
+                if (isGlycanStub) break;
+              }
+              if (isGlycanStub) continue;
+            }
+            candHet.push(hr);
+          }
+          // Flaw #3: Iterative fixed-point polymer-modification absorption (unites cyclic/non-canonical peptides)
+          for (let _iter = 0; _iter < 25; _iter++) {
+            let changed = false;
+            const stillDetached = [];
+            for (const hr of candHet) {
+              let isCovAttached = false;
+              if (hr.entityType === "LIGAND" && !LIPID_DETERGENT_EXCLUDED_GLUE.has(hr.resName)) {
+                const aNames = new Set(hr.atoms.map(ha => ha.name));
+                const isPolymerMod = (polyType === "PROTEIN")
+                  ? (Object.prototype.hasOwnProperty.call(MODIFIED_AA_MAP, hr.resName) || (aNames.has("N") && aNames.has("CA") && aNames.has("C")))
+                  : (Object.prototype.hasOwnProperty.call(MODIFIED_NUC_MAP, hr.resName) || (aNames.has("P") && (aNames.has("C4'") || aNames.has("O3'") || aNames.has("C3'"))));
+                if (isPolymerMod) {
+                  for (const ha of hr.atoms) {
+                    for (const pa of polyAtoms) {
+                      const dx = ha.x - pa.x, dy = ha.y - pa.y, dz = ha.z - pa.z;
+                      if (dx*dx + dy*dy + dz*dz <= 3.4225) { isCovAttached = true; break; }
+                    }
+                    if (isCovAttached) break;
                   }
-                  if (isCovAttached) break;
                 }
               }
+              if (isCovAttached) {
+                hr.entityType = polyType;
+                keptPoly.push(hr);
+                for (const ha of hr.atoms) polyAtoms.push(ha);
+                changed = true;
+              } else {
+                stillDetached.push(hr);
+              }
             }
-            if (isCovAttached) {
-              hr.entityType = polyType;
-              keptPoly.push(hr);
-            } else {
-              detachedHet.push(hr);
-            }
+            candHet = stillDetached;
+            if (!changed) break;
           }
+          const detachedHet = candHet;
           splitChains[cid] = keptPoly;
           for (const hr of detachedHet) {
             const newCid = `${cid}_${hr.resName}${hr.resSeq}`;
@@ -2601,6 +2626,7 @@
     function computePcaFrame3x3JS(coords) {
       const n = coords.length;
       if (n < 3) return [[1,0,0],[0,1,0],[0,0,1]];
+      coords = coords.slice().sort((a, b) => (Math.round(a[0]*1000) - Math.round(b[0]*1000)) || (Math.round(a[1]*1000) - Math.round(b[1]*1000)) || (Math.round(a[2]*1000) - Math.round(b[2]*1000)));
       let mx = 0, my = 0, mz = 0;
       for (let i = 0; i < n; i++) { mx += coords[i][0]; my += coords[i][1]; mz += coords[i][2]; }
       mx /= n; my /= n; mz /= n;
@@ -3995,6 +4021,7 @@
           for (let j = i + 1; j < cIds.length; j++) {
             const ca = cIds[i], cb = cIds[j];
             const ta = chains[ca][0]?.entityType || "", tb = chains[cb][0]?.entityType || "";
+            if (ta === "ION" && tb === "ION") continue;
             // Prof. Tsugama Fix #3: keep all individual Protein/Ligand-Nucleic pairs; combined duplex summary added below
             let pairSasaComp = sasaCompFull;
             if (!isBinary) {
@@ -7109,6 +7136,7 @@
         for (let i = 0; i < cIds.length; i++) {
           for (let j = i + 1; j < cIds.length; j++) {
             const ca = cIds[i], cb = cIds[j];
+            if (chains[ca][0]?.entityType === "ION" && chains[cb][0]?.entityType === "ION") continue;
             let pairSasa = sasaCompFull;
             if (!isBinary) {
               if (!chains[ca].some(ra => chains[cb].some(rb => dist3(ra.centroid, rb.centroid) <= 16.0))) continue;

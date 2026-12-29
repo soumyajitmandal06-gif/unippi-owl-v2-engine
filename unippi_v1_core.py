@@ -117,10 +117,12 @@ ANIONIC_ATOMS = {
 
 NUCLEIC_PHOSPHATE_O = {"OP1", "OP2", "O1P", "O2P"}
 CRYSTAL_BUFFER_JUNK = {
-    "HOH", "WAT", "DOD", "GOL", "EDO", "PEG", "PGE", "PG4", "1PE", "P6G",
+    "HOH", "WAT", "DOD", "GOL", "EDO", "PEG", "PGE", "PG4", "1PE", "2PE", "PE4", "P6G",
     "MPD", "SO4", "PO4", "CL", "NA", "K", "ACT", "ACY", "DMS", "MES",
     "TRS", "CIT", "FMT", "NO3", "BR", "IOD", "IPA", "EOH", "BU1", "BME",
-    "NH4", "CAC", "IMD", "EPE", "HEP", "TAR", "TLA", "SUC", "MLI"
+    "NH4", "CAC", "IMD", "EPE", "HEP", "TAR", "TLA", "SUC", "MLI",
+    "STE", "OLC", "OLA", "OLB", "PLM", "MYR", "LMT", "DMU", "BOG", "BNG",
+    "NGZ", "OGG", "C8E", "C10", "LDA", "LDAO", "SDS", "F09"
 }
 METAL_CLUSTERS = {"SF4", "F4S", "FES", "F3S", "FS4", "CLF", "CFM", "MOS", "OEX"}
 CATALYTIC_METALS = {"MG", "ZN", "MN", "CA", "FE", "CU", "CO", "NI"} | METAL_CLUSTERS
@@ -230,7 +232,7 @@ class Residue:
             return "NUCLEIC"
         if self.res_name in METAL_CLUSTERS:
             return "ION"
-        if len(self.atoms) == 1 and self.atoms[0].element in VDW_RADII:
+        if len(self.atoms) == 1:
             return "ION"
         return "LIGAND"
 
@@ -460,34 +462,61 @@ def build_residues(atoms: List[Atom], auto_split_monomer: bool = True) -> Tuple[
             poly_type = poly_res[0].entity_type
             poly_atoms_xyz = [(a.x, a.y, a.z) for pr in poly_res for a in pr.atoms]
             kept_poly = list(poly_res)
-            detached_het = []
+            cand_het = []
             for hr in het_res:
                 if hr.res_name in CRYSTAL_BUFFER_JUNK:
                     continue
                 if hr.entity_type == "ION" and hr.res_name not in CATALYTIC_METALS:
                     continue
-                is_cov_attached = False
-                if hr.entity_type == "LIGAND" and hr.res_name not in LIPID_DETERGENT_EXCLUDED_GLUE:
-                    atom_names = {ha.name for ha in hr.atoms}
-                    if poly_type == "PROTEIN":
-                        is_polymer_mod = (hr.res_name in MODIFIED_AA_MAP) or ({"N", "CA", "C"} <= atom_names)
-                    else:
-                        is_polymer_mod = (hr.res_name in MODIFIED_NUC_MAP) or ("P" in atom_names and bool({"C4'", "O3'", "C3'"} & atom_names))
-                    if is_polymer_mod:
-                        for ha in hr.atoms:
-                            hx, hy, hz = ha.x, ha.y, ha.z
-                            for px, py, pz in poly_atoms_xyz:
-                                dx = hx - px; dy = hy - py; dz = hz - pz
-                                if (dx*dx + dy*dy + dz*dz) <= 3.4225:  # 1.85 A covalent bond threshold
-                                    is_cov_attached = True
-                                    break
-                            if is_cov_attached:
+                # Flaw #2: Filter single-residue covalently linked PTM glycan stubs (<= 2.6 A to protein)
+                if poly_type == "PROTEIN" and hr.entity_type == "LIGAND" and hr.res_name in GLYCAN_RESNAMES:
+                    is_glycan_stub = False
+                    for ha in hr.atoms:
+                        hx, hy, hz = ha.x, ha.y, ha.z
+                        for px, py, pz in poly_atoms_xyz:
+                            dx = hx - px; dy = hy - py; dz = hz - pz
+                            if (dx*dx + dy*dy + dz*dz) <= 6.76:  # 2.6 A PTM glycan linkage window
+                                is_glycan_stub = True
                                 break
-                if is_cov_attached:
-                    hr._forced_entity_type = poly_type
-                    kept_poly.append(hr)
-                else:
-                    detached_het.append(hr)
+                        if is_glycan_stub:
+                            break
+                    if is_glycan_stub:
+                        continue
+                cand_het.append(hr)
+
+            # Flaw #3: Iterative fixed-point polymer-modification absorption (unites cyclic/non-canonical peptides like Cyclosporin A)
+            for _iter in range(25):
+                changed = False
+                still_detached = []
+                for hr in cand_het:
+                    is_cov_attached = False
+                    if hr.entity_type == "LIGAND" and hr.res_name not in LIPID_DETERGENT_EXCLUDED_GLUE:
+                        atom_names = {ha.name for ha in hr.atoms}
+                        if poly_type == "PROTEIN":
+                            is_polymer_mod = (hr.res_name in MODIFIED_AA_MAP) or ({"N", "CA", "C"} <= atom_names)
+                        else:
+                            is_polymer_mod = (hr.res_name in MODIFIED_NUC_MAP) or ("P" in atom_names and bool({"C4'", "O3'", "C3'"} & atom_names))
+                        if is_polymer_mod:
+                            for ha in hr.atoms:
+                                hx, hy, hz = ha.x, ha.y, ha.z
+                                for px, py, pz in poly_atoms_xyz:
+                                    dx = hx - px; dy = hy - py; dz = hz - pz
+                                    if (dx*dx + dy*dy + dz*dz) <= 3.4225:  # 1.85 A covalent bond threshold
+                                        is_cov_attached = True
+                                        break
+                                if is_cov_attached:
+                                    break
+                    if is_cov_attached:
+                        hr._forced_entity_type = poly_type
+                        kept_poly.append(hr)
+                        poly_atoms_xyz.extend((ha.x, ha.y, ha.z) for ha in hr.atoms)
+                        changed = True
+                    else:
+                        still_detached.append(hr)
+                cand_het = still_detached
+                if not changed:
+                    break
+            detached_het = cand_het
             chains[cid] = kept_poly
             for hr in detached_het:
                 new_cid = f"{cid}_{hr.res_name}{hr.res_seq}"
@@ -726,6 +755,7 @@ def _compute_pca_frame_3x3(coords: List[Vec3]) -> Tuple[Vec3, Vec3, Vec3]:
     n = len(coords)
     if n < 3:
         return ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    coords = sorted(coords, key=lambda c: (round(c[0], 3), round(c[1], 3), round(c[2], 3)))
     mx = sum(c[0] for c in coords) / n
     my = sum(c[1] for c in coords) / n
     mz = sum(c[2] for c in coords) / n
@@ -2773,6 +2803,8 @@ def process_structure_file(
             ca, cb = chain_ids[i], chain_ids[j]
             ta = chains[ca][0].entity_type if chains[ca] else ""
             tb = chains[cb][0].entity_type if chains[cb] else ""
+            if ta == "ION" and tb == "ION":
+                continue
             # Prof. Tsugama Fix #3: keep all individual Protein/Ligand-Nucleic pairs; combined duplex summary added below
             if not is_binary_complex:
                 has_prox = any(
