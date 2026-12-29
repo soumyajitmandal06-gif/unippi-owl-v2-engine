@@ -2367,11 +2367,35 @@
       const best = new Map();
       atoms.forEach((a, idx) => {
         const k = `${a.chainId}|${a.resSeq}|${a.ins}|${a.isHet?1:0}|${a.resName}|${a.name}`;
+        const occ = Math.round((Number.isFinite(a.occ) ? a.occ : 1.0) * 10000) / 10000;
         const r = rankMap[a.altLoc || ""] ?? 10;
+        const alt = a.altLoc || "";
         const prev = best.get(k);
-        if (!prev || r < prev[0]) best.set(k, [r, idx, a]);
+        let isBetter = false;
+        if (!prev) isBetter = true;
+        else if (occ > prev[0]) isBetter = true;
+        else if (occ === prev[0]) {
+          if (r < prev[1]) isBetter = true;
+          else if (r === prev[1] && alt < prev[2]) isBetter = true;
+        }
+        if (isBetter) best.set(k, [occ, r, alt, idx, a]);
       });
-      return [...best.values()].sort((x, y) => x[1] - y[1]).map(x => x[2]);
+      return [...best.values()].sort((x, y) => x[3] - y[3]).map(x => x[4]);
+    }
+
+    function isPlausibleInterchainCovalentPairJS(ra, aa, rb, ab) {
+      if (ra.entityType !== "PROTEIN" || rb.entityType !== "PROTEIN") return true;
+      if (!STANDARD_AA.has(ra.resName) || !STANDARD_AA.has(rb.resName)) return true;
+      const na = aa.name, nb = ab.name;
+      if ((na === "C" && nb === "N") || (na === "N" && nb === "C")) return true;
+      const cna = ra.canonicalName, cnb = rb.canonicalName;
+      if ((cna === "LYS" && na === "NZ" && (nb === "C" || nb === "CG" || nb === "CD")) ||
+          (cnb === "LYS" && nb === "NZ" && (na === "C" || na === "CG" || na === "CD"))) return true;
+      const nucRes = new Set(["CYS", "SER", "THR", "TYR"]);
+      const nucAt = new Set(["SG", "OG", "OG1", "OH"]);
+      if ((nucRes.has(cna) && nucAt.has(na) && (nb === "C" || nb === "CG" || nb === "CD")) ||
+          (nucRes.has(cnb) && nucAt.has(nb) && (na === "C" || na === "CG" || na === "CD"))) return true;
+      return false;
     }
 
     function parseStructureText(text, filename) {
@@ -3100,7 +3124,7 @@
               }
 
               const covKey = aa.element < ab.element ? `${aa.element}-${ab.element}` : `${ab.element}-${aa.element}`;
-              if (d <= 1.95 && COVALENT_PAIR_KEYS.has(covKey)) { pCov++; continue; }
+              if (d <= 1.95 && COVALENT_PAIR_KEYS.has(covKey) && isPlausibleInterchainCovalentPairJS(ra, aa, rb, ab)) { pCov++; continue; }
               if (d < 2.2) pClash++;
 
               const [qpa, qna] = getAtomChargeAtPhJS(ra, aa, phVal, ligAniA, ligCatA);

@@ -296,15 +296,36 @@ def infer_element(atom_name: str, raw_el: str = "", res_name: str = "") -> str:
     return clean[:1] if clean else "C"
 
 def deduplicate_altlocs(atoms: List[Atom]) -> List[Atom]:
-    """Keep one conformer per (chain, resSeq, ins, isHet, resName, atomName), preferring '', 'A', '1' else first available."""
+    """Keep one conformer per (chain, resSeq, ins, isHet, resName, atomName), preferring highest occupancy, then '', 'A', '1', then alphabetical altloc."""
     rank_map = {"": 0, "A": 1, "1": 2}
-    best: Dict[Tuple[str, int, str, bool, str, str], Tuple[int, int, Atom]] = {}
+    best: Dict[Tuple[str, int, str, bool, str, str], Tuple[Tuple[float, int, str, int], int, Atom]] = {}
     for idx, a in enumerate(atoms):
         k = (a.chain_id, a.res_seq, a.ins_code, a.is_hetatm, a.res_name, a.name)
+        occ = round(float(a.occupancy), 4) if math.isfinite(a.occupancy) else 1.0
         r = rank_map.get(a.alt_loc, 10)
-        if k not in best or r < best[k][0]:
-            best[k] = (r, idx, a)
+        score = (-occ, r, a.alt_loc, idx)
+        if k not in best or score < best[k][0]:
+            best[k] = (score, idx, a)
     return [item[2] for item in sorted(best.values(), key=lambda x: x[1])]
+
+
+def is_plausible_interchain_covalent_pair(ra: Residue, atom_a: Atom, rb: Residue, atom_b: Atom) -> bool:
+    """Distinguish genuine inter-chain covalent bonds from aliphatic/backbone steric clashes on non-covalent protein dimers."""
+    if ra.entity_type != "PROTEIN" or rb.entity_type != "PROTEIN":
+        return True
+    if ra.res_name not in STANDARD_AA or rb.res_name not in STANDARD_AA:
+        return True
+    na, nb = atom_a.name, atom_b.name
+    if (na == "C" and nb == "N") or (na == "N" and nb == "C"):
+        return True
+    cna, cnb = ra.canonical_name, rb.canonical_name
+    if (cna == "LYS" and na == "NZ" and nb in ("C", "CG", "CD")) or (cnb == "LYS" and nb == "NZ" and na in ("C", "CG", "CD")):
+        return True
+    if (cna in ("CYS", "SER", "THR", "TYR") and na in ("SG", "OG", "OG1", "OH") and nb in ("C", "CG", "CD")) or (
+        cnb in ("CYS", "SER", "THR", "TYR") and nb in ("SG", "OG", "OG1", "OH") and na in ("C", "CG", "CD")
+    ):
+        return True
+    return False
 
 def parse_pdb_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
     atoms: List[Atom] = []
@@ -1743,7 +1764,7 @@ def analyze_interface_pair(
                             pair_metal_outer += 1
                             continue
 
-                    if d <= 1.95 and frozenset((atom_a.element, atom_b.element)) in COVALENT_PAIR_ELEMENTS:
+                    if d <= 1.95 and frozenset((atom_a.element, atom_b.element)) in COVALENT_PAIR_ELEMENTS and is_plausible_interchain_covalent_pair(ra, atom_a, rb, atom_b):
                         pair_cov += 1
                         continue
 
