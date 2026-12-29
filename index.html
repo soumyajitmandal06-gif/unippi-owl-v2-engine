@@ -797,129 +797,74 @@
 </head>
 <body>
 
-  <div class="inst-bar">
-    <div class="inst-bar-inner">
-      <div><strong>UNIPPI-OWL RESOURCE</strong> &nbsp;·&nbsp; <span>Department of Biochemistry · Central University of Rajasthan</span></div>
-      <div><span>Client-Side Biophysical Auditing · Zero Server Uploads</span></div>
-    </div>
-  </div>
-
   <header class="resource-nav">
     <div class="resource-nav-inner">
-      <a class="wordmark" href="#top" onclick="switchWorkspaceTab('auditor')"><strong>UniPPI-OWL v2</strong><span>Model v2.0</span></a>
+      <a class="wordmark" href="#top" onclick="switchWorkspaceTab('auditor')"><strong>UniPPI-OWL</strong><span>v2.0.5</span></a>
       <nav class="resource-links" aria-label="UniPPI-OWL">
         <a href="#top" data-nav="auditor" class="active" onclick="switchWorkspaceTab('auditor', true); return false;">3D Auditor</a>
         <a href="#top" data-nav="studio" onclick="switchWorkspaceTab('studio', true); return false;">X vs. Y Studio</a>
         <a href="#top" data-nav="diff" onclick="switchWorkspaceTab('diff', true); return false;">Ensemble Diff</a>
-        <a href="#top" data-nav="about" onclick="switchWorkspaceTab('about', true); return false;">Method, Scope &amp; CLI</a>
+        <a href="#top" data-nav="about" onclick="switchWorkspaceTab('about', true); return false;">Method &amp; CLI</a>
       </nav>
     </div>
   </header>
 
-  <main id="top">
-    <section class="hero" id="about">
-      <div>
-        <div class="eyebrow">MULTI-MODAL STRUCTURE-TO-AFFINITY &amp; INTERFACE AUDITING</div>
-        <h1>UniPPI-OWL</h1>
-        <h2>Universal Protein–Protein, Protein–RNA/DNA, Small-Molecule &amp; Ternary Glue Resource</h2>
-        <p class="lead">A zero-server browser and CLI framework that computes <strong>binding free energy (ΔG<sub>uni</sub>, K<sub>d</sub>, UIS)</strong>, confidence-weighted buried surface area (<strong>wBSA</strong>), and atomic contact maps directly from <strong>AlphaFold 3 <code>.zip</code> / <code>.cif</code> + <code>.json</code></strong> or experimental <strong>PDB/mmCIF</strong> structures.</p>
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="#analyze" onclick="switchWorkspaceTab('auditor')">Analyze a structure</a>
-          <button class="btn btn-secondary" type="button" onclick="loadSampleAF3Ensemble()">Load 5-Model AF3 Example</button>
-          <a class="btn btn-secondary" href="#tabPanelAbout" onclick="switchWorkspaceTab('about', true); return false;">Method &amp; Scope</a>
-        </div>
-      </div>
-
-      <aside class="model-card" aria-label="UniPPI-v2.0 model summary">
-        <div class="model-card-head"><span>UniPPI-v2.0 at a glance</span><span>CLIENT-SIDE</span></div>
-        <div class="model-row"><span>Modalities</span><strong>PPI · RNA/DNA · Ligand · Metal · Glue</strong></div>
-        <div class="model-row"><span>IDR protection</span><strong>w<sub>i,j</sub> PAE Damping + Local LIS</strong></div>
-        <div class="model-row"><span>Decision threshold</span><strong>UIS ≥ 0.5000 (High: 0.6500)</strong></div>
-        <div class="model-row"><span>CLI ↔ Browser parity</span><strong>100% Exact (51 interfaces)</strong></div>
-        <div class="model-row"><span>Data privacy</span><strong>100% Local RAM · No Uploads</strong></div>
-      </aside>
-    </section>
-
-    <div class="tab-bar" role="tablist" aria-label="UniPPI-OWL Workspace Navigation" style="align-items:center; flex-wrap:wrap;">
-      <button id="tabBtnAuditor" class="tab-btn active" onclick="switchWorkspaceTab('auditor')">3D Interface Auditor</button>
-      <button id="btnToggleAdvancedTools" class="tab-btn" type="button" onclick="toggleAdvancedToolsDrawer()" aria-expanded="false" style="margin-left:auto; font-size:12.5px; border:1px dashed var(--border-strong); background:var(--bg-soft);">Advanced Tools (Studio · Diff · Method) &#9662;</button>
-    </div>
-    <div id="advancedToolsDrawer" style="display:none; gap:8px; flex-wrap:wrap; align-items:center; padding:10px 14px; margin-top:-10px; margin-bottom:14px; background:var(--bg-soft); border:1px solid var(--border); border-radius:8px;">
-      <span style="font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); margin-right:4px;">Secondary Tools:</span>
-      <button id="tabBtnStudio" class="tab-btn" onclick="switchWorkspaceTab('studio')">X vs. Y Studio &amp; Public-API Hub</button>
-      <button id="tabBtnDiff" class="tab-btn" onclick="switchWorkspaceTab('diff')">Ensemble Diff</button>
-      <button id="tabBtnAbout" class="tab-btn" onclick="switchWorkspaceTab('about')">Method, Calibration &amp; CLI</button>
-    </div>
+  <main id="top" style="padding-top:20px;">
     <div id="advancedToolActiveBanner" style="display:none; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 14px; margin-bottom:14px; background:var(--primary-soft); border:1px solid #bae6fd; border-radius:8px; font-size:12.5px;">
-      <span>Viewing secondary tool: <strong id="advancedToolActiveName">Advanced Tool</strong></span>
-      <button class="btn btn-secondary btn-sm" type="button" onclick="switchWorkspaceTab('auditor')">&larr; Back to 3D Interface Auditor</button>
+      <span>Viewing: <strong id="advancedToolActiveName">Tool</strong></span>
+      <button class="btn btn-secondary btn-sm" type="button" onclick="switchWorkspaceTab('auditor')">&larr; Back to 3D Auditor</button>
     </div>
 
-    <div id="tabPanelAuditor" style="display:flex; flex-direction:column; gap:26px;">
+    <div id="tabPanelAuditor" style="display:flex; flex-direction:column; gap:20px;">
 
-    <section class="card" id="analyze">
-      <div class="card-head">
-        <div>
-          <div class="section-kicker">End-to-End AlphaFold3 Server &amp; Experimental Batch Pipeline</div>
-          <h2>1. Upload Structure Model(s) (.ZIP / .CIF / .PDB + .JSON)</h2>
-          <p style="color:var(--text-muted); font-size:13.5px;">UniPPI-OWL is a post-prediction biophysical auditing engine: generate 3D complexes from full-length amino acid sequences in <strong>AlphaFold3 Server</strong> (or ColabFold / Boltz-1 / X-ray PDB), then upload the resulting <code>.cif</code>/<code>.pdb</code> coordinates and companion <code>.json</code> confidence files below as a batch.</p>
-        </div>
-      </div>
-
-      <!-- Visible Batch File Handler UI Addressing Point 4 -->
-      <div class="dropzone" id="dropzone">
-        <div style="font-weight:700; font-size:14.5px; color:var(--text-main); margin-bottom:4px;">Drop AlphaFold 3 <code>.zip</code>, <code>.cif</code> / <code>.pdb</code> coordinates &amp; companion <code>.json</code> files</div>
-        <p style="color:var(--text-muted); font-size:12.5px; margin-bottom:14px;">All parsing, 64-point Shrake–Rupley SASA, and thermodynamic scoring execute locally in browser memory.</p>
-        <div style="display:flex; justify-content:center; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
-          <label class="btn btn-primary btn-sm" style="cursor:pointer;">
-            + Upload Files / AF3 .ZIP
+    <section class="card" id="analyze" style="padding:22px 24px;">
+      <div class="dropzone" id="dropzone" style="padding:26px 20px;">
+        <div style="font-weight:700; font-size:16px; color:var(--text-main); margin-bottom:14px;">Drop or Upload Structure (<code>.zip</code>, <code>.cif</code>, <code>.pdb</code>, <code>.json</code>)</div>
+        <div style="display:flex; justify-content:center; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+          <label class="btn btn-primary" style="cursor:pointer;">
+            Upload Files / .ZIP
             <input type="file" id="fileInput" multiple accept=".zip,.cif,.mmcif,.pdb,.json,.ent,.pqr" style="display:none" onchange="handleFileSelect(this.files)">
           </label>
-          <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
-            + Upload Folder
+          <label class="btn btn-secondary" style="cursor:pointer;">
+            Upload Folder
             <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none" onchange="handleFileSelect(this.files)">
           </label>
-          <button class="btn btn-secondary btn-sm" type="button" onclick="loadSampleAF3Ensemble()">Load 5-Model Example</button>
-          <button class="btn btn-secondary btn-sm" type="button" onclick="loadSampleLigand1M17()" style="border-color:var(--primary); color:var(--primary);">Load Ligand Example (1M17 · EGFR + Erlotinib)</button>
-          <button class="btn btn-secondary btn-sm" type="button" onclick="downloadActiveRawAF3Pair()">Download Sample .CIF + .JSON</button>
         </div>
-        <div style="display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-          <input type="text" id="tab1PdbIdInput" placeholder="RCSB PDB ID (e.g. 1YCR, 5ZC9, 1URN)" style="padding:6px 10px; border:1px solid var(--border-strong); border-radius:6px; font-family:var(--font-mono); font-size:12px; width:280px; max-width:100%; background:#fff;">
-          <button class="btn btn-secondary btn-sm" type="button" onclick="fetchRcsbIntoTab1()">Fetch &amp; Audit 3D PDB</button>
+        <div style="display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap;">
+          <input type="text" id="tab1PdbIdInput" placeholder="RCSB PDB ID (e.g. 5ZC9)" style="padding:7px 11px; border:1px solid var(--border-strong); border-radius:6px; font-family:var(--font-mono); font-size:12.5px; width:240px; max-width:100%; background:#fff;">
+          <button class="btn btn-secondary btn-sm" type="button" onclick="fetchRcsbIntoTab1()">Fetch PDB</button>
         </div>
-        <div id="batchFileQueueWrap" style="text-align:left; background:#ffffff; border:1px solid var(--border); border-radius:6px; padding:9px 12px; font-family:var(--font-mono); font-size:11.5px; max-height:130px; overflow-y:auto;">
-          <div style="font-weight:700; color:var(--text-muted); margin-bottom:3px;">Active Batch Manifest</div>
-          <div id="batchFileQueueList" style="color:var(--text-light);">Ready. Drop structures above or click <strong>Load 5-Model Example</strong>.</div>
+        <div id="batchFileQueueWrap" style="display:none; text-align:left; background:#ffffff; border:1px solid var(--border); border-radius:6px; padding:9px 12px; margin-top:14px; font-family:var(--font-mono); font-size:11.5px; max-height:130px; overflow-y:auto;">
+          <div id="batchFileQueueList" style="color:var(--text-light);"></div>
         </div>
       </div>
 
-      <div class="hunter-actions-bar">
-        <label>Report depth
-          <select id="reportModeSelect" onchange="renderActiveComplex()">
-            <option value="detailed">Detailed report — Conclusion, descriptors, 3D &amp; contacts</option>
-            <option value="score">Score only — UIS, ΔG &amp; threshold call</option>
-          </select>
-        </label>
-        <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer; background:var(--bg-soft); border:1px solid var(--border); padding:5px 10px; border-radius:6px;" title="Ignore PAE/ipTM JSON inside uploaded AF3 .zip bundles to compare Mode B coordinate-only scoring directly against Mode A.">
-          <input type="checkbox" id="forceCoordModeCheck" onchange="if(LAST_UPLOADED_FILES && LAST_UPLOADED_FILES.length) handleFileSelect(LAST_UPLOADED_FILES);">
-          <span>Force Coordinate-Only (Mode B) on .zip</span>
-        </label>
-        <span class="param-summary-pill" id="paramSummaryText">Physics Core: 5.5 Å (Locked) · Display: 5.5 Å · 298.15 K · pH 7.2 · 150 mM NaCl · λ=8.0 Å</span>
-      </div>
-
-      <details class="param-accordion">
-        <summary><span>Biophysical Conditions, Intra-Chain Domain Split &amp; Docking Merge</span></summary>
+      <details class="param-accordion" style="margin-top:14px;">
+        <summary><span>Options &amp; Biophysical Parameters</span></summary>
+        <div class="hunter-actions-bar" style="margin-top:10px; margin-bottom:10px;">
+          <label>Report depth
+            <select id="reportModeSelect" onchange="renderActiveComplex()">
+              <option value="detailed">Detailed report</option>
+              <option value="score">Score only</option>
+            </select>
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer; background:var(--bg-soft); border:1px solid var(--border); padding:5px 10px; border-radius:6px;">
+            <input type="checkbox" id="forceCoordModeCheck" onchange="if(LAST_UPLOADED_FILES && LAST_UPLOADED_FILES.length) handleFileSelect(LAST_UPLOADED_FILES);">
+            <span>Force Coordinate-Only (Mode B)</span>
+          </label>
+          <span class="param-summary-pill" id="paramSummaryText">5.5 Å · 298.15 K · pH 7.2 · 150 mM NaCl · λ=8.0 Å</span>
+        </div>
         <div class="param-bar">
-          <label><span class="param-label-text">Contact Display Cutoff d<sub>min</sub> (Å; physics 5.5 Å)</span>
+          <label><span class="param-label-text">Contact Cutoff (Å)</span>
             <input type="number" id="cutoffInput" value="5.5" step="0.5" min="3.5" max="8.0" onchange="updateParamSummaryLabel(true); recomputeActiveSuite()">
           </label>
-          <label><span class="param-label-text">Temperature (K; scales K<sub>d</sub> = exp(ΔG/RT))</span>
+          <label><span class="param-label-text">Temperature (K)</span>
             <input type="number" id="tempInput" value="298.15" step="0.5" min="270" max="350" onchange="updateParamSummaryLabel(true); recomputeActiveSuite()">
           </label>
-          <label><span class="param-label-text">PAE Decay λ<sub>PAE</sub> (Å; active for PAE &gt; 3.5 Å)</span>
+          <label><span class="param-label-text">PAE Decay λ<sub>PAE</sub> (Å)</span>
             <input type="number" id="lambdaInput" value="8.0" step="0.5" min="2.0" max="25.0" onchange="updateParamSummaryLabel(true); recomputeActiveSuite()">
           </label>
-          <label><span class="param-label-text">Solution pH (4.0–9.5)</span>
+          <label><span class="param-label-text">Solution pH</span>
             <input type="number" id="phInput" value="7.2" step="0.1" min="4.0" max="9.5" onchange="updateParamSummaryLabel(true); recomputeActiveSuite()">
           </label>
           <label><span class="param-label-text">Ionic Strength (mM NaCl)</span>
@@ -928,26 +873,21 @@
           <label><span class="param-label-text">Helical Proline Penalty (kcal/mol)</span>
             <input type="number" id="prolinePenaltyInput" value="0.0" step="0.5" min="0.0" max="3.0" onchange="updateParamSummaryLabel(true); recomputeActiveSuite()">
           </label>
-          <label><span class="param-label-text">Intra-Chain Domain Split (Optional)</span>
+          <label><span class="param-label-text">Intra-Chain Domain Split</span>
             <input type="text" id="splitChainInput" placeholder="e.g. A:1-236,237-406" onchange="updateParamSummaryLabel(true); recomputeActiveSuite()">
           </label>
-          <label><span class="param-label-text">Multi-Chain Partner Grouping (Optional)</span>
+          <label><span class="param-label-text">Partner Grouping</span>
             <input type="text" id="partnerGroupInput" placeholder="e.g. H+L:A or A+B:C+D" onchange="updateParamSummaryLabel(true); recomputeActiveSuite()">
           </label>
           <label style="justify-content:center;"><span class="param-label-text">Multi-File Docking Mode</span>
             <span style="display:flex; align-items:center; gap:6px; font-weight:600; color:var(--text-main); padding:6px 0;">
               <input type="checkbox" id="mergeUploadedCheck" onchange="recomputeActiveSuite()" style="width:auto;">
-              Merge uploaded PDB/CIFs as 1 complex
+              Merge uploaded files as 1 complex
             </span>
           </label>
         </div>
       </details>
     </section>
-
-    <div id="auditorReadyHint" class="ready-hint">
-      <div><strong>Ready to audit.</strong> Upload any AlphaFold 3 <code>.zip</code>, <code>.cif</code>/<code>.pdb</code> + <code>.json</code> ensemble above, or run the built-in 5-model benchmark sample to inspect 3D contacts, hotspots, and SVG maps.</div>
-      <button class="btn btn-primary btn-sm" type="button" onclick="loadSampleAF3Ensemble()">Run 5-Model Example</button>
-    </div>
 
     <div id="statusBanner" class="status-banner ok" style="display:none;">
       <span id="statusText">Analysis complete.</span>
@@ -959,7 +899,6 @@
         <div>
           <div class="section-kicker">Master Screening Leaderboard</div>
           <h2>Ranked Biomolecular Interfaces (<span id="complexCountLabel">0</span>)</h2>
-          <p style="color:var(--text-muted); font-size:13px;">Click any model row below to inspect its step-by-step mathematical derivation, 3D interface structure, residue-by-residue contact list, and vector maps.</p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-secondary btn-sm" onclick="downloadMasterCSV()">Download Master CSV</button>
@@ -3512,6 +3451,7 @@
       const idIn = (document.getElementById("tab1PdbIdInput")?.value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
       if (idIn.length !== 4) { showToast("Enter a valid 4-character RCSB PDB ID (e.g. 1YCR, 5ZC9, 1URN).", "warn"); return; }
       const qList = document.getElementById("batchFileQueueList");
+      const qWrap = document.getElementById("batchFileQueueWrap"); if (qWrap) qWrap.style.display = "block";
       if (qList) qList.innerHTML = `<div style="color:var(--primary); font-weight:600;">Fetching ${escapeHtml(idIn)}.cif from RCSB PDB...</div>`;
       let text = "";
       try {
