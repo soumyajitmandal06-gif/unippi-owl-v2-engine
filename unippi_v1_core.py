@@ -50,7 +50,7 @@ LIPID_DETERGENT_EXCLUDED_GLUE = {
     "CLR", "CHOL", "Y01", "OLC", "OLA", "OLB", "PLM", "MYR", "STE", "LMT", "DMU",
     "BOG", "BNG", "NGZ", "OGG", "C8E", "C10", "LDA", "LDAO", "SDS", "POPE", "POPC",
     "DOPC", "DPPC", "DMPC", "CDL", "PGV", "P6G", "PE4", "PGE", "PEG", "1PE", "2PE",
-    "PG4", "F09", "NAG", "MAN", "BMA", "FUC", "SIA", "NDG", "GLC", "GAL", "SUC", "TRE", "MAL"
+    "PG4", "F09", "NAG", "MAN", "BMA", "FUC", "SIA", "NDG", "GLC", "GAL", "FRU", "SUC", "TRE", "MAL"
 }
 
 def _safe_float_core(val, default=None):
@@ -126,7 +126,7 @@ CRYSTAL_BUFFER_JUNK = {
 }
 METAL_CLUSTERS = {"SF4", "F4S", "FES", "F3S", "FS4", "CLF", "CFM", "MOS", "OEX"}
 CATALYTIC_METALS = {"MG", "ZN", "MN", "CA", "FE", "CU", "CO", "NI"} | METAL_CLUSTERS
-GLYCAN_RESNAMES = {"NAG", "MAN", "BMA", "FUC", "SIA", "NDG", "GLC", "GAL", "FUL", "BGC", "A2G", "NGA", "XYS", "SUC", "TRE", "MAL"}
+GLYCAN_RESNAMES = {"NAG", "MAN", "BMA", "FUC", "SIA", "NDG", "GLC", "GAL", "FRU", "FUL", "BGC", "A2G", "NGA", "XYS", "SUC", "TRE", "MAL"}
 NUCLEOBASE_RINGS = {
     "A": {"N1", "C2", "N3", "C4", "C5", "C6", "N7", "C8", "N9"},
     "G": {"N1", "C2", "N3", "C4", "C5", "C6", "N7", "C8", "N9"},
@@ -1642,7 +1642,7 @@ def analyze_interface_pair(
             ia = res_to_global_idx[ra.key]
             ib = res_to_global_idx[rb.key]
             _p1 = _safe_float_core(pae_mat[ia][ib], 15.0); _p2 = _safe_float_core(pae_mat[ib][ia], 15.0)
-            mean_pae = max(0.0, 0.5 * (max(0.0, _p1) + max(0.0, _p2)))
+            mean_pae = max(0.0, min(31.75, 0.5 * (max(0.0, min(31.75, _p1)) + max(0.0, min(31.75, _p2)))))
             excess_pae = max(0.0, mean_pae - 3.5)
             w = ca * cb * math.exp(-excess_pae / lambda_pae)
             return w, mean_pae

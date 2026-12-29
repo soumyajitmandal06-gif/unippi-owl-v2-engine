@@ -40,10 +40,14 @@ for (const item of cfg.items) {
     const data = JSON.parse(fs.readFileSync(jp, 'utf8'));
     const rawIptm = data.iptm !== undefined ? data.iptm : (data.complex_iptm !== undefined ? data.complex_iptm : data.confidence_score);
     if (Array.isArray(data.chain_pair_iptm)) chainPairIptm = data.chain_pair_iptm;
-    if (rawIptm !== undefined && rawIptm !== null) { iptm = parseFloat(rawIptm); hasJson = true; }
+    const parsedIptm = safeFloatJS(rawIptm, null);
+    if (parsedIptm !== null) { iptm = Math.max(0.0, Math.min(1.0, parsedIptm)); hasJson = true; }
     const rawPae = data.pae || data.predicted_aligned_error;
-    if (Array.isArray(rawPae) && rawPae.length > 0) {
-      if (Array.isArray(data.token_chain_ids) && Array.isArray(data.token_res_ids)) {
+    if (Array.isArray(rawPae) && rawPae.length > 0 && Array.isArray(rawPae[0])) {
+      if (rawPae.length === ordered.length && rawPae[0].length === ordered.length) {
+        paeMat = rawPae.map(row => Array.isArray(row) ? ordered.map((_, jj) => jj < row.length ? clampPaeJS(row[jj]) : 15.0) : ordered.map(() => 15.0));
+        hasJson = true;
+      } else if (Array.isArray(data.token_chain_ids) && Array.isArray(data.token_res_ids)) {
         const keyToToks = new Map();
         data.token_chain_ids.forEach((tc, tidx) => {
           const k = `${tc}|${data.token_res_ids[tidx]}`;
@@ -51,9 +55,9 @@ for (const item of cfg.items) {
           keyToToks.get(k).push(Math.min(rawPae.length - 1, tidx));
         });
         const tokLists = ordered.map(r => keyToToks.get(`${r.origChainId || r.chainId}|${r.resSeq}`) || keyToToks.get(`${r.chainId}|${r.resSeq}`) || []);
-        paeMat = tokLists.map(li => !li.length ? tokLists.map(()=>15.0) : (li.length===1 ? tokLists.map(lj=>lj.length===1?Number(rawPae[li[0]][lj[0]]):(lj.length?lj.reduce((s,t)=>s+Number(rawPae[li[0]][t]),0)/lj.length:15.0)) : tokLists.map(lj=>{ if(!lj.length) return 15.0; let s=0,c=0; for(const ti of li) for(const tj of lj){s+=Number(rawPae[ti][tj]); c++;} return s/c; })));
+        paeMat = tokLists.map(li => !li.length ? tokLists.map(()=>15.0) : (li.length===1 ? tokLists.map(lj=>lj.length===1?clampPaeJS(rawPae[li[0]][lj[0]]):(lj.length?lj.reduce((s,t)=>s+clampPaeJS(rawPae[li[0]][t]),0)/lj.length:15.0)) : tokLists.map(lj=>{ if(!lj.length) return 15.0; let s=0,c=0; for(const ti of li) for(const tj of lj){s+=clampPaeJS(rawPae[ti][tj]); c++;} return s/c; })));
         hasJson = true;
-      } else if (rawPae.length === ordered.length) { paeMat = rawPae; hasJson = true; }
+      }
     }
   }
 

@@ -806,7 +806,7 @@
 
   <header class="resource-nav">
     <div class="resource-nav-inner">
-      <a class="wordmark" href="#top" onclick="switchWorkspaceTab('auditor')"><strong>UniPPI-OWL v2</strong><span>v2.0.7</span></a>
+      <a class="wordmark" href="#top" onclick="switchWorkspaceTab('auditor')"><strong>UniPPI-OWL v2</strong></a>
       <nav class="resource-links" aria-label="UniPPI-OWL">
         <a href="#top" data-nav="auditor" class="active" onclick="switchWorkspaceTab('auditor', true); return false;">3D Auditor</a>
         <a href="#top" data-nav="studio" onclick="switchWorkspaceTab('studio', true); return false;">X vs. Y Studio</a>
@@ -1722,7 +1722,7 @@
     const STANDARD_AA = new Set(["ALA","ARG","ASN","ASP","CYS","GLN","GLU","GLY","HIS","ILE","LEU","LYS","MET","PHE","PRO","SER","THR","TRP","TYR","VAL"]);
     const AA_ORDER_20 = ["ALA","VAL","LEU","ILE","MET","PHE","TRP","TYR","PRO","GLY","SER","THR","CYS","ASN","GLN","HIS","LYS","ARG","ASP","GLU"];
     const MODIFIED_AA_MAP = { SEP:"SER", TPO:"THR", PTR:"TYR", MSE:"MET", CSO:"CYS", HIP:"HIS", HID:"HIS", HIE:"HIS", MLY:"LYS", M3L:"LYS", ALY:"LYS", HYP:"PRO", TYS:"TYR", CSD:"CYS", CME:"CYS", OCS:"CYS", CAS:"CYS", CSS:"CYS", SEC:"CYS", CAF:"CYS", SCY:"CYS", SNC:"CYS", SCH:"CYS", KCX:"LYS", LLP:"LYS", PYL:"LYS", PCA:"GLU", CGU:"GLU", FME:"MET", M3R:"ARG", SNN:"ASN", ACE:"ALA", NME:"ALA", NH2:"ALA"};
-    const LIPID_DETERGENT_EXCLUDED_GLUE = new Set(["CLR","CHOL","Y01","OLC","OLA","OLB","PLM","MYR","STE","LMT","DMU","BOG","BNG","NGZ","OGG","C8E","C10","LDA","LDAO","SDS","POPE","POPC","DOPC","DPPC","DMPC","CDL","PGV","P6G","PE4","PGE","PEG","1PE","2PE","PG4","F09","NAG","MAN","BMA","FUC","SIA","NDG","GLC","GAL","SUC","TRE","MAL"]);
+    const LIPID_DETERGENT_EXCLUDED_GLUE = new Set(["CLR","CHOL","Y01","OLC","OLA","OLB","PLM","MYR","STE","LMT","DMU","BOG","BNG","NGZ","OGG","C8E","C10","LDA","LDAO","SDS","POPE","POPC","DOPC","DPPC","DMPC","CDL","PGV","P6G","PE4","PGE","PEG","1PE","2PE","PG4","F09","NAG","MAN","BMA","FUC","SIA","NDG","GLC","GAL","FRU","SUC","TRE","MAL"]);
     function escapeHtml(s) {
       return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     }
@@ -1739,7 +1739,7 @@
     const CRYSTAL_BUFFER_JUNK = new Set(["HOH","WAT","DOD","GOL","EDO","PEG","PGE","PG4","1PE","2PE","PE4","P6G","MPD","SO4","PO4","CL","NA","K","ACT","ACY","DMS","MES","TRS","CIT","FMT","NO3","BR","IOD","IPA","EOH","BU1","BME","NH4","CAC","IMD","EPE","HEP","TAR","TLA","SUC","MLI","STE","OLC","OLA","OLB","PLM","MYR","LMT","DMU","BOG","BNG","NGZ","OGG","C8E","C10","LDA","LDAO","SDS","F09"]);
     const METAL_CLUSTERS = new Set(["SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX"]);
     const CATALYTIC_METALS = new Set(["MG","ZN","MN","CA","FE","CU","CO","NI","SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX"]);
-    const GLYCAN_RESNAMES = new Set(["NAG","MAN","BMA","FUC","SIA","NDG","GLC","GAL","FUL","BGC","A2G","NGA","XYS","SUC","TRE","MAL"]);
+    const GLYCAN_RESNAMES = new Set(["NAG","MAN","BMA","FUC","SIA","NDG","GLC","GAL","FRU","FUL","BGC","A2G","NGA","XYS","SUC","TRE","MAL"]);
     const NUCLEOBASE_RINGS = {
       A: new Set(["N1","C2","N3","C4","C5","C6","N7","C8","N9"]),
       G: new Set(["N1","C2","N3","C4","C5","C6","N7","C8","N9"]),
@@ -3940,7 +3940,10 @@
           }
           const rawPae = j.data.pae || j.data.predicted_aligned_error || j.data.token_pair_pae;
           if (Array.isArray(rawPae) && rawPae.length > 0 && Array.isArray(rawPae[0])) {
-            if (Array.isArray(j.data.token_chain_ids) && Array.isArray(j.data.token_res_ids)) {
+            if (rawPae.length === ordered.length && rawPae[0].length === ordered.length) {
+              paeMat = rawPae.map(row => Array.isArray(row) ? ordered.map((_, jj) => jj < row.length ? clampPaeJS(row[jj]) : 15.0) : ordered.map(() => 15.0));
+              hasJson = true; pairedNames.push(j.name);
+            } else if (Array.isArray(j.data.token_chain_ids) && Array.isArray(j.data.token_res_ids)) {
               const keyToToks = new Map();
               j.data.token_chain_ids.forEach((tc, tidx) => {
                 const k = `${tc}|${j.data.token_res_ids[tidx]}`;
@@ -3963,9 +3966,6 @@
               });
               hasJson = true;
               pairedNames.push(j.name);
-            } else if (rawPae.length === ordered.length) {
-              paeMat = rawPae.map(row => Array.isArray(row) ? row.map(v => clampPaeJS(v)) : ordered.map(() => 15.0));
-              hasJson = true; pairedNames.push(j.name);
             }
           }
         }
@@ -4603,9 +4603,11 @@
       return Object.values(resMap).map(e => {
         const mW = e.ws.length ? e.ws.reduce((a,b)=>a+b,0)/e.ws.length : 1.0;
         const mPae = e.paes.length ? e.paes.reduce((a,b)=>a+b,0)/e.paes.length : null;
+        const ddgRawR = Number(e.ddgRaw.toFixed(2));
+        const ddgConfR = Number(e.ddgConf.toFixed(2));
         const lowConf = (mW < 0.35) || (mPae !== null && mPae > 8.0);
-        const flag = (e.ddgRaw >= 1.5 && lowConf) ? "LOW_CONF_AF3_ARTIFACT" : (e.ddgConf >= 2.0 ? "HIGH_CONF_HOTSPOT" : (e.ddgConf >= 1.0 ? "MODERATE_HOTSPOT" : "NEUTRAL"));
-        return { residue: e.residue, ddgConf: e.ddgConf, ddgRaw: e.ddgRaw, n: e.n, meanWeight: Number(mW.toFixed(3)), meanPae: mPae !== null ? Number(mPae.toFixed(2)) : null, flag };
+        const flag = (ddgRawR >= 1.5 && lowConf) ? "LOW_CONF_AF3_ARTIFACT" : (ddgConfR >= 2.0 ? "HIGH_CONF_HOTSPOT" : (ddgConfR >= 1.0 ? "MODERATE_HOTSPOT" : "NEUTRAL"));
+        return { residue: e.residue, ddgConf: ddgConfR, ddgRaw: ddgRawR, n: e.n, meanWeight: Number(mW.toFixed(3)), meanPae: mPae !== null ? Number(mPae.toFixed(2)) : null, flag };
       }).sort((a,b) => (Math.round(b.ddgConf*100) - Math.round(a.ddgConf*100)) || (Math.round(b.ddgRaw*100) - Math.round(a.ddgRaw*100)) || a.residue.localeCompare(b.residue)).slice(0, topN);
     }
 
