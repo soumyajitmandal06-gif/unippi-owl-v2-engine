@@ -122,7 +122,9 @@ CRYSTAL_BUFFER_JUNK = {
     "TRS", "CIT", "FMT", "NO3", "BR", "IOD", "IPA", "EOH", "BU1", "BME",
     "NH4", "CAC", "IMD", "EPE", "HEP", "TAR", "TLA", "SUC", "MLI"
 }
-CATALYTIC_METALS = {"MG", "ZN", "MN", "CA", "FE", "CU", "CO", "NI"}
+METAL_CLUSTERS = {"SF4", "F4S", "FES", "F3S", "FS4", "CLF", "CFM", "MOS", "OEX"}
+CATALYTIC_METALS = {"MG", "ZN", "MN", "CA", "FE", "CU", "CO", "NI"} | METAL_CLUSTERS
+GLYCAN_RESNAMES = {"NAG", "MAN", "BMA", "FUC", "SIA", "NDG", "GLC", "GAL", "FUL", "BGC", "A2G", "NGA", "XYS", "SUC", "TRE", "MAL"}
 NUCLEOBASE_RINGS = {
     "A": {"N1", "C2", "N3", "C4", "C5", "C6", "N7", "C8", "N9"},
     "G": {"N1", "C2", "N3", "C4", "C5", "C6", "N7", "C8", "N9"},
@@ -226,6 +228,8 @@ class Residue:
             return "PROTEIN"
         if cname in NUCLEOTIDES:
             return "NUCLEIC"
+        if self.res_name in METAL_CLUSTERS:
+            return "ION"
         if len(self.atoms) == 1 and self.atoms[0].element in VDW_RADII:
             return "ION"
         return "LIGAND"
@@ -464,15 +468,21 @@ def build_residues(atoms: List[Atom], auto_split_monomer: bool = True) -> Tuple[
                     continue
                 is_cov_attached = False
                 if hr.entity_type == "LIGAND" and hr.res_name not in LIPID_DETERGENT_EXCLUDED_GLUE:
-                    for ha in hr.atoms:
-                        hx, hy, hz = ha.x, ha.y, ha.z
-                        for px, py, pz in poly_atoms_xyz:
-                            dx = hx - px; dy = hy - py; dz = hz - pz
-                            if (dx*dx + dy*dy + dz*dz) <= 3.4225:  # 1.85 A covalent bond threshold
-                                is_cov_attached = True
+                    atom_names = {ha.name for ha in hr.atoms}
+                    if poly_type == "PROTEIN":
+                        is_polymer_mod = (hr.res_name in MODIFIED_AA_MAP) or ({"N", "CA", "C"} <= atom_names)
+                    else:
+                        is_polymer_mod = (hr.res_name in MODIFIED_NUC_MAP) or ("P" in atom_names and bool({"C4'", "O3'", "C3'"} & atom_names))
+                    if is_polymer_mod:
+                        for ha in hr.atoms:
+                            hx, hy, hz = ha.x, ha.y, ha.z
+                            for px, py, pz in poly_atoms_xyz:
+                                dx = hx - px; dy = hy - py; dz = hz - pz
+                                if (dx*dx + dy*dy + dz*dz) <= 3.4225:  # 1.85 A covalent bond threshold
+                                    is_cov_attached = True
+                                    break
+                            if is_cov_attached:
                                 break
-                        if is_cov_attached:
-                            break
                 if is_cov_attached:
                     hr._forced_entity_type = poly_type
                     kept_poly.append(hr)
@@ -491,6 +501,35 @@ def build_residues(atoms: List[Atom], auto_split_monomer: bool = True) -> Tuple[
             ]
             if kept:
                 chains[cid] = kept
+
+    # Filter covalently linked post-translational N-glycan oligosaccharide chains (e.g. IgG1 Fc glycans)
+    prot_atoms_all = [
+        (a.x, a.y, a.z)
+        for cl in chains.values()
+        for pr in cl if pr.entity_type == "PROTEIN"
+        for a in pr.atoms
+    ]
+    if prot_atoms_all:
+        glycan_cids = []
+        for cid, cl in chains.items():
+            if len(cl) >= 2 and all(r.res_name in GLYCAN_RESNAMES for r in cl) and any(r.res_name in ("NAG", "NDG") for r in cl):
+                near_prot = False
+                for gr in cl:
+                    for ga in gr.atoms:
+                        gx, gy, gz = ga.x, ga.y, ga.z
+                        for px, py, pz in prot_atoms_all:
+                            dx = gx - px; dy = gy - py; dz = gz - pz
+                            if (dx*dx + dy*dy + dz*dz) <= 9.0:  # <= 3.0 A PTM glycan linkage window
+                                near_prot = True
+                                break
+                        if near_prot:
+                            break
+                    if near_prot:
+                        break
+                if near_prot:
+                    glycan_cids.append(cid)
+        for gcid in glycan_cids:
+            chains.pop(gcid, None)
 
     kept_set = {id(r) for cl in chains.values() for r in cl}
     ordered = [r for r in ordered_raw if id(r) in kept_set]

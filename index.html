@@ -1669,6 +1669,12 @@
   <script>
     const MODEL_VERSION = "UniPPI-v2.0";
     function escHtml(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+    function csvEscapeCell(v, sep = ",") {
+      let s = String(v ?? "");
+      if (/^[=+@\t\r]/.test(s) || (s.startsWith("-") && !Number.isFinite(Number(s)))) s = "'" + s;
+      if (sep === "," && (s.includes(",") || s.includes('"') || s.includes("\n") || s.includes("\r"))) return `"${s.replace(/"/g, '""')}"`;
+      return sep === "\t" ? s.replace(/[\t\r\n]+/g, " ") : s;
+    }
     const UIS_THRESHOLD = 0.5000;
     const UIS_HIGH_CONF = 0.6500;
     const R_GAS_KCAL = 1.98720425864083e-3;
@@ -1693,7 +1699,9 @@
     }
     const NUCLEOTIDES = new Set(["A","C","G","U","DA","DC","DG","DT","ADE","CYT","GUA","THY","URA"]);
     const CRYSTAL_BUFFER_JUNK = new Set(["HOH","WAT","DOD","GOL","EDO","PEG","PGE","PG4","1PE","P6G","MPD","SO4","PO4","CL","NA","K","ACT","ACY","DMS","MES","TRS","CIT","FMT","NO3","BR","IOD","IPA","EOH","BU1","BME","NH4","CAC","IMD","EPE","HEP","TAR","TLA","SUC","MLI"]);
-    const CATALYTIC_METALS = new Set(["MG","ZN","MN","CA","FE","CU","CO","NI"]);
+    const METAL_CLUSTERS = new Set(["SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX"]);
+    const CATALYTIC_METALS = new Set(["MG","ZN","MN","CA","FE","CU","CO","NI","SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX"]);
+    const GLYCAN_RESNAMES = new Set(["NAG","MAN","BMA","FUC","SIA","NDG","GLC","GAL","FUL","BGC","A2G","NGA","XYS","SUC","TRE","MAL"]);
     const NUCLEOBASE_RINGS = {
       A: new Set(["N1","C2","N3","C4","C5","C6","N7","C8","N9"]),
       G: new Set(["N1","C2","N3","C4","C5","C6","N7","C8","N9"]),
@@ -2426,7 +2434,7 @@
       }
       const chains = {};
       for (const r of ordered) {
-        r.entityType = STANDARD_AA.has(r.canonicalName) ? "PROTEIN" : (NUCLEOTIDES.has(r.canonicalName) ? "NUCLEIC" : (r.atoms.length === 1 ? "ION" : "LIGAND"));
+        r.entityType = STANDARD_AA.has(r.canonicalName) ? "PROTEIN" : (NUCLEOTIDES.has(r.canonicalName) ? "NUCLEIC" : ((METAL_CLUSTERS.has(r.resName) || r.atoms.length === 1) ? "ION" : "LIGAND"));
         r.meanBfac = meanArr(r.atoms.map(a => a.b_factor !== undefined ? a.b_factor : a.bfac), 0.0);
         const ca = r.atoms.find(a => a.name === "CA" || a.name === "C4'");
         r.centroid = ca ? [ca.x, ca.y, ca.z] : [meanArr(r.atoms.map(a=>a.x)), meanArr(r.atoms.map(a=>a.y)), meanArr(r.atoms.map(a=>a.z))];
@@ -2452,12 +2460,18 @@
             if (hr.entityType === "ION" && !CATALYTIC_METALS.has(hr.resName)) continue;
             let isCovAttached = false;
             if (hr.entityType === "LIGAND" && !LIPID_DETERGENT_EXCLUDED_GLUE.has(hr.resName)) {
-              for (const ha of hr.atoms) {
-                for (const pa of polyAtoms) {
-                  const dx = ha.x - pa.x, dy = ha.y - pa.y, dz = ha.z - pa.z;
-                  if (dx*dx + dy*dy + dz*dz <= 3.4225) { isCovAttached = true; break; }
+              const aNames = new Set(hr.atoms.map(ha => ha.name));
+              const isPolymerMod = (polyType === "PROTEIN")
+                ? (Object.prototype.hasOwnProperty.call(MODIFIED_AA_MAP, hr.resName) || (aNames.has("N") && aNames.has("CA") && aNames.has("C")))
+                : (Object.prototype.hasOwnProperty.call(MODIFIED_NUC_MAP, hr.resName) || (aNames.has("P") && (aNames.has("C4'") || aNames.has("O3'") || aNames.has("C3'"))));
+              if (isPolymerMod) {
+                for (const ha of hr.atoms) {
+                  for (const pa of polyAtoms) {
+                    const dx = ha.x - pa.x, dy = ha.y - pa.y, dz = ha.z - pa.z;
+                    if (dx*dx + dy*dy + dz*dz <= 3.4225) { isCovAttached = true; break; }
+                  }
+                  if (isCovAttached) break;
                 }
-                if (isCovAttached) break;
               }
             }
             if (isCovAttached) {
@@ -2481,6 +2495,32 @@
           if (kept.length) splitChains[cid] = kept;
         }
       }
+      // Filter covalently linked post-translational N-glycan oligosaccharide chains (e.g. IgG1 Fc glycans)
+      const protAtomsAll = [];
+      for (const cl of Object.values(splitChains)) {
+        for (const pr of cl) if (pr.entityType === "PROTEIN") for (const pa of pr.atoms) protAtomsAll.push(pa);
+      }
+      if (protAtomsAll.length > 0) {
+        const glycanCids = [];
+        for (const [cid, cl] of Object.entries(splitChains)) {
+          if (cl.length >= 2 && cl.every(r => GLYCAN_RESNAMES.has(r.resName)) && cl.some(r => r.resName === "NAG" || r.resName === "NDG")) {
+            let nearProt = false;
+            for (const gr of cl) {
+              for (const ga of gr.atoms) {
+                for (const pa of protAtomsAll) {
+                  const dx = ga.x - pa.x, dy = ga.y - pa.y, dz = ga.z - pa.z;
+                  if (dx*dx + dy*dy + dz*dz <= 9.0) { nearProt = true; break; }
+                }
+                if (nearProt) break;
+              }
+              if (nearProt) break;
+            }
+            if (nearProt) glycanCids.push(cid);
+          }
+        }
+        for (const gcid of glycanCids) delete splitChains[gcid];
+      }
+
       const keptSet = new Set(Object.values(splitChains).flat());
       const finalOrdered = ordered.filter(r => keptSet.has(r));
       if (autoSplitMonomer && Object.keys(splitChains).length === 1) {
@@ -4299,7 +4339,7 @@
         hdr.style.cursor = "pointer";
         hdr.onclick = () => toggleModelGroupCollapse(mk);
         hdr.innerHTML = `<td colspan="20" style="font-weight:700; color:#0f172a; padding:7px 12px; border-top:2px solid #cbd5e1;">
-          ${collapsed ? "&#9656;" : "&#9662;"} <span>${mk}</span>
+          ${collapsed ? "&#9656;" : "&#9662;"} <span>${escHtml(mk)}</span>
           <span style="font-weight:500; color:#475569; margin-left:8px;">(${items.length} interface${items.length === 1 ? "" : "s"} &middot; Top UIS: <strong>${top.UIS.toFixed(3)}</strong> &middot; Top &Delta;G: <strong>${top.dG_uni_kcal.toFixed(2)} kcal/mol</strong> &middot; ${top.mode.replace("MODE_", "")})</span>
         </td>`;
         tbody.appendChild(hdr);
@@ -4311,8 +4351,7 @@
 
     function updateUI() {
       if (!ALL_RESULTS.length) return;
-      const rHint = document.getElementById("auditorReadyHint");
-      if (rHint) rHint.style.display = "none";
+
       const sBan = document.getElementById("statusBanner");
       sBan.style.display = "flex";
       sBan.classList.add("panel-reveal");
@@ -4366,7 +4405,7 @@
         if (terns.length) {
           ternBanner.style.display = "block";
           ternBanner.innerHTML = `<strong>TERNARY MOLECULAR GLUE &amp; CATALYTIC METAL-BRIDGE AUDIT (${terns.length} detected):</strong><br>` + terns.map(tr =>
-            `&bull; <strong>[${tr.modality}] ${tr.chain_pair}</strong>: UIS = <strong>${tr.UIS.toFixed(3)}</strong> · ΔG = <strong>${tr.dG_uni_kcal.toFixed(2)} kcal/mol</strong> (${formatKdString(tr.Kd_nM)}) · Split: <strong>${tr.ternary_burial_split || "—"}</strong> · Balance = <strong>${(tr.cooperativity_balance||0).toFixed(2)}</strong> · ${tr.pattern_desc}`
+            `&bull; <strong>[${escHtml(tr.modality)}] ${escHtml(tr.chain_pair)}</strong>: UIS = <strong>${tr.UIS.toFixed(3)}</strong> · ΔG = <strong>${tr.dG_uni_kcal.toFixed(2)} kcal/mol</strong> (${formatKdString(tr.Kd_nM)}) · Split: <strong>${escHtml(tr.ternary_burial_split || "—")}</strong> · Balance = <strong>${(tr.cooperativity_balance||0).toFixed(2)}</strong> · ${escHtml(tr.pattern_desc)}`
           ).join("<br>");
         } else {
           ternBanner.style.display = "none";
@@ -4575,7 +4614,7 @@
       for (const h of hs) {
         rows.push([LAST_V2_REC.complex_id || "", LAST_V2_REC.chain_pair || "", h.residue, h.ddgConf.toFixed(2), h.ddgRaw.toFixed(2), h.n, h.meanWeight ?? "", h.meanPae ?? "", h.flag]);
       }
-      const csvStr = rows.map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\n");
+      const csvStr = rows.map(r => r.map(x => csvEscapeCell(x, ",")).join(",")).join("\n");
       const blob = new Blob([csvStr], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -5347,7 +5386,7 @@
       }
       const summaryEl = document.getElementById("burialProfileSummary");
       if (summaryEl) {
-        summaryEl.innerHTML = `True Shrake–Rupley SASA Burial (<strong>Chain ${activeChain}</strong> shown): <strong>${r.intf_residues} contacting residues</strong> across ${r.chain_pair} (wBSA = <strong>${r.wBSA_A2} Å²</strong>, PISA ½ΔSASA = <strong>${(0.5*r.BSA_A2).toFixed(1)} Å²</strong>).`;
+        summaryEl.innerHTML = `True Shrake–Rupley SASA Burial (<strong>Chain ${escHtml(activeChain)}</strong> shown): <strong>${r.intf_residues} contacting residues</strong> across ${escHtml(r.chain_pair)} (wBSA = <strong>${r.wBSA_A2} Å²</strong>, PISA ½ΔSASA = <strong>${(0.5*r.BSA_A2).toFixed(1)} Å²</strong>).`;
       }
     }
 
@@ -5468,7 +5507,7 @@
       if (!r || !r.contacts) return;
       const cols = ["resA","resB","minDist","pae","weight","sb","hb","hbBase","hb2oh","hbBb","hp","pi","catpi","xb","mcoord","mouter","cov","ss","clash"];
       const rows = [cols.join(",")];
-      for (const c of r.contacts) rows.push(cols.map(k => c[k] ?? "").join(","));
+      for (const c of r.contacts) rows.push(cols.map(k => csvEscapeCell(c[k] ?? "", ",")).join(","));
       downloadTextFile(`${r.complex_id}_contacts.csv`, rows.join("\n"));
     }
 
@@ -5522,22 +5561,10 @@
       copyTextReliable(bib, "BibTeX citation copied to clipboard.", btnEl);
     }
 
-    function toggleAdvancedToolsDrawer() {
-      const drw = document.getElementById("advancedToolsDrawer");
-      const btn = document.getElementById("btnToggleAdvancedTools");
-      if (!drw) return;
-      const open = (drw.style.display === "none" || !drw.style.display);
-      drw.style.display = open ? "flex" : "none";
-      if (btn) {
-        btn.setAttribute("aria-expanded", open ? "true" : "false");
-        btn.innerHTML = open ? "Advanced Tools (Studio · Diff · Method) &#9652;" : "Advanced Tools (Studio · Diff · Method) &#9662;";
-      }
-    }
-
     function switchWorkspaceTab(tab, scrollToTabs=false) {
-      const map = { auditor: ["tabPanelAuditor", "tabBtnAuditor"], studio: ["tabPanelStudio", "tabBtnStudio"], diff: ["tabPanelDiff", "tabBtnDiff"], about: ["tabPanelAbout", "tabBtnAbout"] };
-      for (const [k, [pid, bid]] of Object.entries(map)) {
-        const p = document.getElementById(pid), b = document.getElementById(bid);
+      const map = { auditor: "tabPanelAuditor", studio: "tabPanelStudio", diff: "tabPanelDiff", about: "tabPanelAbout" };
+      for (const [k, pid] of Object.entries(map)) {
+        const p = document.getElementById(pid);
         if (p) {
           p.style.display = (k === tab) ? "flex" : "none";
           if (k === tab) {
@@ -5546,18 +5573,13 @@
             p.classList.add("panel-reveal");
           }
         }
-        if (b) b.classList.toggle("active", k === tab);
       }
       const advBan = document.getElementById("advancedToolActiveBanner");
       const advNm = document.getElementById("advancedToolActiveName");
-      const advDrw = document.getElementById("advancedToolsDrawer");
-      const advBtn = document.getElementById("btnToggleAdvancedTools");
       const toolTitles = { studio: "X vs. Y Studio & Public-API Hub", diff: "Ensemble Diff", about: "Method, Calibration & CLI" };
       if (advBan) {
         if (tab === "auditor") {
           advBan.style.display = "none";
-          if (advDrw) advDrw.style.display = "none";
-          if (advBtn) { advBtn.setAttribute("aria-expanded", "false"); advBtn.innerHTML = "Advanced Tools (Studio · Diff · Method) &#9662;"; }
         } else {
           advBan.style.display = "flex";
           if (advNm) advNm.textContent = toolTitles[tab] || tab;
@@ -5655,7 +5677,7 @@
       const rows = computeHotspotList(r);
       if (!rows.length) return;
       const out = ["rank,residue,buried_pct,wSB,wHB,wHP,wPi_CatPi_XB,hotspot_priority_score,tier"];
-      rows.forEach((h, i) => out.push([i+1, h.label, h.burPct, h.sb, h.hb, h.hp, h.pi, h.ddgEst, `"${h.tier}"`].join(",")));
+      rows.forEach((h, i) => out.push([i+1, h.label, h.burPct, h.sb, h.hb, h.hp, h.pi, h.ddgEst, h.tier].map(x => csvEscapeCell(x, ",")).join(",")));
       downloadTextFile(`${r.complex_id}_hotspots.csv`, out.join("\n"));
     }
 
@@ -6564,7 +6586,7 @@
           warnBox.style.background = "var(--rose-bg)";
           warnBox.style.color = "var(--rose)";
           warnBox.style.border = "1px solid #fda4af";
-          warnBox.innerHTML = errors.map(e => `<strong>&times; INPUT TYPE ERROR:</strong> ${e}`).join("<br>");
+          warnBox.innerHTML = errors.map(e => `<strong>&times; INPUT TYPE ERROR:</strong> ${escHtml(e)}`).join("<br>");
         }
         const vb = document.getElementById("studioVerdictBox");
         if (vb) {
@@ -6816,7 +6838,7 @@
         warnBox.style.background = "var(--amber-bg)";
         warnBox.style.color = "var(--amber)";
         warnBox.style.border = "1px solid #fcd34d";
-        if (warnings.length) { warnBox.style.display = "block"; warnBox.innerHTML = warnings.map(w => `⚠ ${w}`).join("<br>"); }
+        if (warnings.length) { warnBox.style.display = "block"; warnBox.innerHTML = warnings.map(w => `⚠ ${escHtml(w)}`).join("<br>"); }
         else warnBox.style.display = "none";
       }
 
@@ -6917,7 +6939,7 @@
           ? "AlphaFold 3 Server web UI does not accept custom SMILES or non-allowlisted CCDs — use Boltz-1/2 YAML or Chai-1 FASTA."
           : "Download AlphaFold 3 Server job JSON";
       }
-      if (warnBox && warnings.length) { warnBox.style.display = 'block'; warnBox.innerHTML = warnings.map(w => `⚠ ${w}`).join('<br>'); }
+      if (warnBox && warnings.length) { warnBox.style.display = 'block'; warnBox.innerHTML = warnings.map(w => `⚠ ${escHtml(w)}`).join('<br>'); }
       renderStudioJobPreview();
     }
 
@@ -7106,7 +7128,7 @@
       const pairsA = new Set(DIFF_STATE.A.map(r => r.chain_pair));
       const pairsB = new Set(DIFF_STATE.B.map(r => r.chain_pair));
       const shared = [...pairsA].filter(p => pairsB.has(p));
-      sel.innerHTML = `<option value="TOP">Top-Ranked Interface per Model</option>` + shared.map(p => `<option value="${p}">Matched Chain Pair: ${p}</option>`).join("");
+      sel.innerHTML = `<option value="TOP">Top-Ranked Interface per Model</option>` + shared.map(p => `<option value="${escHtml(p)}">Matched Chain Pair: ${escHtml(p)}</option>`).join("");
     }
 
     function logGamma(z) {
@@ -7335,7 +7357,7 @@
     function downloadDiffRewiringCSV() {
       if (!DIFF_STATE.lastRewiring.length) return;
       const rows = ["status,contact_pair,occ_A_pct,occ_B_pct,mean_dist_A_A,mean_dist_B_A,channels_A,channels_B"];
-      for (const r of DIFF_STATE.lastRewiring) rows.push([r.status, `"${r.pair}"`, r.occA, r.occB, r.dA, r.dB, `"${r.tA}"`, `"${r.tB}"`].join(","));
+      for (const r of DIFF_STATE.lastRewiring) rows.push([r.status, r.pair, r.occA, r.occB, r.dA, r.dB, r.tA, r.tB].map(x => csvEscapeCell(x, ",")).join(","));
       downloadTextFile("unippi_ensemble_diff_rewiring.csv", rows.join("\n"));
     }
 

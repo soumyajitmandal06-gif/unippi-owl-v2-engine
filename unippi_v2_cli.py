@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-UniPPI-OWL v2.0 CLI — Two-Tier Biophysical Auditing Engine (Tier 1 Local, v2.0.5 Hardened)
+UniPPI-OWL v2.0 CLI — Two-Tier Biophysical Auditing Engine (Tier 1 Local, v2.0.6 Hardened)
 Wraps unippi_v1_core.py and appends all 5 Tier-1 v2.0 modules:
   1. Confidence-Calibrated Alanine-Scanning Hotspots (globally ranked)
   2. Multi-Seed AF3 Ensemble Contact-Jaccard Stability
@@ -44,17 +44,32 @@ def _csv_safe_cell(val):
     return val
 
 
-def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 150.0, temp: float = 298.15, cutoff: float = 5.5, tier2_model_path=None):
+def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 150.0, temp: float = 298.15, cutoff: float = 5.5, tier2_model_path=None, split_chains=None):
+    if not Path(input_path).exists():
+        print(f"[UniPPI-v2.0 ERROR] Input path not found: {input_path}", file=sys.stderr)
+        sys.exit(2)
     if tier2_model_path and not Path(tier2_model_path).exists():
         raise FileNotFoundError(f"Tier-2 model file not found: {tier2_model_path}")
 
-    os.makedirs(out_dir, exist_ok=True)
     files, tmpz = v1._collect_struct_files(input_path)
+    if not files:
+        if tmpz:
+            shutil.rmtree(tmpz, ignore_errors=True)
+        print(f"[UniPPI-v2.0 ERROR] No structure files (.pdb/.cif/.zip) found in: {input_path}", file=sys.stderr)
+        sys.exit(1)
+
+    os.makedirs(out_dir, exist_ok=True)
     all_recs = []
     chains_by_complex = {}
+    total_atoms_parsed = 0
     try:
         for sf in sorted(files):
-            recs = v1.process_structure_file(sf, out_dir, temp_k=temp, ionic_mM=salt, ph_val=ph, cutoff_a=cutoff)
+            _chk_atoms, _ = v1.parse_structure_file(sf)
+            total_atoms_parsed += len(_chk_atoms)
+            recs = v1.process_structure_file(
+                sf, out_dir, temp_k=temp, ionic_mM=salt, ph_val=ph, cutoff_a=cutoff,
+                split_chain=split_chains,
+            )
             all_recs.extend(recs)
             if tier2_model_path and recs:
                 _atoms, _ = v1.parse_structure_file(sf)
@@ -67,6 +82,10 @@ def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 1
     finally:
         if tmpz:
             shutil.rmtree(tmpz, ignore_errors=True)
+
+    if total_atoms_parsed == 0:
+        print(f"[UniPPI-v2.0 ERROR] No valid atomic coordinates parsed from input: {input_path}", file=sys.stderr)
+        sys.exit(1)
 
     # 1. Alanine-scanning hotspots across all protein interfaces (globally sorted for top_alanine_hotspots)
     hotspot_rows = []
@@ -152,9 +171,10 @@ def main():
     ap.add_argument("--salt", type=float, default=150.0)
     ap.add_argument("--temp", type=float, default=298.15)
     ap.add_argument("--cutoff", type=float, default=5.5)
+    ap.add_argument("--split-chains", default=None, help="Optional domain split spec, e.g. 'A:1-38,39-76'")
     args = ap.parse_args()
     try:
-        run_v2_audit(args.input, args.output, ph=args.ph, salt=args.salt, temp=args.temp, cutoff=args.cutoff, tier2_model_path=args.tier2)
+        run_v2_audit(args.input, args.output, ph=args.ph, salt=args.salt, temp=args.temp, cutoff=args.cutoff, tier2_model_path=args.tier2, split_chains=args.split_chains)
     except FileNotFoundError as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         sys.exit(2)
