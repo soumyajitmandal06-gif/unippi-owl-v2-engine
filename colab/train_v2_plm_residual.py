@@ -142,11 +142,18 @@ def build_sequence_clusters(rows: List[Dict], seq_map: Dict[str, Tuple[str, str]
         if ra != rb:
             parent[rb] = ra
 
-    # 1. Merge by PDB ID
+    # 1. Merge by PDB ID and hold_out_type family token (AB/AG, TCR/pMHC, Pr/PI)
     by_pdb = defaultdict(list)
+    by_holdout = defaultdict(list)
     for idx, r in enumerate(rows):
         by_pdb[r["pdb_id"].upper()].append(idx)
+        ht = str(r.get("hold_out_type") or "").strip().upper()
+        if ht and ht not in ("NONE", "NAN", ""):
+            by_holdout[ht].append(idx)
     for idxs in by_pdb.values():
+        for j in idxs[1:]:
+            union(idxs[0], j)
+    for idxs in by_holdout.values():
         for j in idxs[1:]:
             union(idxs[0], j)
 
@@ -201,12 +208,24 @@ def extract_esm2_interface_embeddings(
     model = AutoModel.from_pretrained(model_name).to(device).eval()
     hidden = model.config.hidden_size
 
+    def _select_interface_window(seq: str, iface_idxs: List[int]) -> Tuple[str, List[int]]:
+        if len(seq) <= max_len:
+            return seq, [i for i in iface_idxs if 0 <= i < len(seq)]
+        if iface_idxs:
+            center = int(round(sum(iface_idxs) / len(iface_idxs)))
+            start = max(0, min(len(seq) - max_len, center - max_len // 2))
+        else:
+            start = 0
+        win_seq = seq[start:start + max_len]
+        win_idxs = [i - start for i in iface_idxs if start <= i < start + max_len]
+        return win_seq, win_idxs
+
     @torch.no_grad()
     def embed_partner(seq: str, iface_idxs: List[int]) -> np.ndarray:
-        seq_trunc = seq[:max_len]
-        toks = tokenizer(seq_trunc, return_tensors="pt", truncation=True, max_length=max_len + 2).to(device)
-        reps = model(**toks).last_hidden_state[0, 1:1+len(seq_trunc), :].float().cpu().numpy()
-        valid_iface = [idx for idx in iface_idxs if idx < len(reps)]
+        seq_win, win_idxs = _select_interface_window(seq, iface_idxs)
+        toks = tokenizer(seq_win, return_tensors="pt", truncation=True, max_length=max_len + 2).to(device)
+        reps = model(**toks).last_hidden_state[0, 1:1+len(seq_win), :].float().cpu().numpy()
+        valid_iface = [idx for idx in win_idxs if 0 <= idx < len(reps)]
         iface_vecs = reps[valid_iface] if valid_iface else reps
         return np.concatenate([iface_vecs.mean(axis=0), iface_vecs.max(axis=0)], axis=0)  # 2 * hidden
 

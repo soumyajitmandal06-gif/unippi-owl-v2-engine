@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-UniPPI-OWL v2.0 CLI — Two-Tier Biophysical Auditing Engine (Tier 1 Local, v2.0.6 Hardened)
+UniPPI-OWL v2.0 CLI — Two-Tier Biophysical Auditing Engine (Tier 1 Local, v2.1.0 Hardened)
 Wraps unippi_v1_core.py and appends all 5 Tier-1 v2.0 modules:
   1. Confidence-Calibrated Alanine-Scanning Hotspots (globally ranked)
   2. Multi-Seed AF3 Ensemble Contact-Jaccard Stability
@@ -21,6 +21,7 @@ from v2_modules.tier2_inference import run_tier2_inference_on_records
 from v2_modules.biophysics_v2 import (
     compute_alanine_hotspots,
     compute_ensemble_jaccard,
+    extract_ensemble_family,
     audit_ternary_glue_cooperativity,
     score_oligomeric_rna_avidity,
     estimate_ligand_torsional_penalty,
@@ -28,7 +29,7 @@ from v2_modules.biophysics_v2 import (
     compute_quad_signal_verdict,
 )
 
-MODEL_VERSION_V2 = "UniPPI-v2.0"
+MODEL_VERSION_V2 = "UniPPI-v2.1.0"
 
 
 def _csv_safe_cell(val):
@@ -44,7 +45,20 @@ def _csv_safe_cell(val):
     return val
 
 
-def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 150.0, temp: float = 298.15, cutoff: float = 5.5, tier2_model_path=None, split_chains=None):
+def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 150.0, temp: float = 298.15, cutoff: float = 5.5, tier2_model_path=None, split_chains=None, force_mode: str = "auto"):
+    import math as _m
+    bad_params = []
+    if not _m.isfinite(temp) or temp <= 0.0:
+        bad_params.append(f"--temp={temp} (must be > 0 K)")
+    if not _m.isfinite(ph) or ph < 0.0 or ph > 14.0:
+        bad_params.append(f"--ph={ph} (must be in [0, 14])")
+    if not _m.isfinite(salt) or salt < 0.0:
+        bad_params.append(f"--salt={salt} (must be >= 0 mM)")
+    if not _m.isfinite(cutoff) or cutoff <= 0.0:
+        bad_params.append(f"--cutoff={cutoff} (must be > 0 A)")
+    if bad_params:
+        print(f"[UniPPI-v2.1.0 ERROR] Physically invalid parameter(s): {', '.join(bad_params)}", file=sys.stderr)
+        sys.exit(2)
     if not Path(input_path).exists():
         print(f"[UniPPI-v2.0 ERROR] Input path not found: {input_path}", file=sys.stderr)
         sys.exit(2)
@@ -68,17 +82,42 @@ def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 1
             total_atoms_parsed += len(_chk_atoms)
             recs = v1.process_structure_file(
                 sf, out_dir, temp_k=temp, ionic_mM=salt, ph_val=ph, cutoff_a=cutoff,
-                split_chain=split_chains,
+                split_chain=split_chains, force_mode=force_mode,
             )
             all_recs.extend(recs)
-            if tier2_model_path and recs:
-                _atoms, _ = v1.parse_structure_file(sf)
-                if _atoms:
-                    _, _chains = v1.build_residues(_atoms, auto_split_monomer=True)
-                    for _r in recs:
-                        _cid = str(_r.get("complex_id") or "")
-                        if _cid:
-                            chains_by_complex[_cid] = _chains
+            if tier2_model_path and recs and _chk_atoms:
+                _, _chains = v1.build_residues(_chk_atoms, auto_split_monomer=(not bool(split_chains)))
+                if split_chains and ":" in split_chains:
+                    _sc_cid, _sc_spec = [x.strip() for x in split_chains.split(":", 1)]
+                    if _sc_cid in _chains:
+                        _src_list = _chains[_sc_cid]
+                        _d1, _d2 = [], []
+                        import re as _re_sc
+                        if "," in _sc_spec:
+                            _parts = [x.strip() for x in _sc_spec.split(",")]
+                            if len(_parts) == 2:
+                                _m1 = _re_sc.fullmatch(r"(-?\d+)\s*-\s*(-?\d+)", _parts[0])
+                                _m2 = _re_sc.fullmatch(r"(-?\d+)\s*-\s*(-?\d+)", _parts[1])
+                                if _m1 and _m2:
+                                    _lo1, _hi1 = int(_m1.group(1)), int(_m1.group(2))
+                                    _lo2, _hi2 = int(_m2.group(1)), int(_m2.group(2))
+                                    for _res in _src_list:
+                                        if _lo1 <= _res.res_seq <= _hi1:
+                                            _d1.append(_res)
+                                        elif _lo2 <= _res.res_seq <= _hi2:
+                                            _d2.append(_res)
+                        elif _re_sc.fullmatch(r"-?\d+", _sc_spec):
+                            _cut_res = int(_sc_spec)
+                            for _res in _src_list:
+                                (_d1 if _res.res_seq <= _cut_res else _d2).append(_res)
+                        if _d1 and _d2:
+                            del _chains[_sc_cid]
+                            _chains[f"{_sc_cid}_D1"] = _d1
+                            _chains[f"{_sc_cid}_D2"] = _d2
+                for _r in recs:
+                    _cid = str(_r.get("complex_id") or "")
+                    if _cid:
+                        chains_by_complex[_cid] = _chains
     finally:
         if tmpz:
             shutil.rmtree(tmpz, ignore_errors=True)
@@ -103,9 +142,16 @@ def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 1
         ),
     )
 
-    # 2. Multi-seed Jaccard stability per unique chain pair
-    unique_pairs = sorted(set(r.get("chain_pair") for r in all_recs if r.get("chain_pair")))
-    jaccard_summary = [compute_ensemble_jaccard(all_recs, cp) for cp in unique_pairs]
+    # 2. Multi-seed Jaccard stability grouped strictly by (ensemble_family, chain_pair)
+    unique_fam_pairs = sorted(set(
+        (extract_ensemble_family(r.get("complex_id") or ""), r.get("chain_pair"))
+        for r in all_recs if r.get("chain_pair")
+    ))
+    jaccard_summary = []
+    for fam, cp in unique_fam_pairs:
+        jrec = compute_ensemble_jaccard(all_recs, cp, ensemble_family=fam)
+        jrec["ensemble_family"] = fam
+        jaccard_summary.append(jrec)
 
     # 3. Ternary glue bridge cooperativity
     glue_audits = audit_ternary_glue_cooperativity(all_recs)
@@ -117,10 +163,10 @@ def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 1
     lig_metal = estimate_ligand_torsional_penalty(all_recs)
 
     # Save structured v2 outputs
-    jac_by_pair = {j["chain_pair"]: j["mean_jaccard"] for j in jaccard_summary}
+    jac_by_fam_pair = {(j.get("ensemble_family"), j["chain_pair"]): j["mean_jaccard"] for j in jaccard_summary}
     tri_audit = []
     for r in all_recs:
-        mj = jac_by_pair.get(r.get("chain_pair"))
+        mj = jac_by_fam_pair.get((extract_ensemble_family(r.get("complex_id") or ""), r.get("chain_pair")))
         v = compute_quad_signal_verdict(float(r.get("UIS", 0.0)), r.get("ipsae"), r.get("pdockq2"), mj, r.get("mode", "MODE_C_EXP_CRYSTAL"))
         tri_audit.append({"complex_id": r.get("complex_id"), "chain_pair": r.get("chain_pair"), "mode": r.get("mode"), "UIS": r.get("UIS"), "ipsae": r.get("ipsae"), "pdockq2": r.get("pdockq2"), "mean_jaccard": mj, "quad_signal_verdict": v, "tri_signal_verdict": v})
     report = {
@@ -172,9 +218,10 @@ def main():
     ap.add_argument("--temp", type=float, default=298.15)
     ap.add_argument("--cutoff", type=float, default=5.5)
     ap.add_argument("--split-chains", default=None, help="Optional domain split spec, e.g. 'A:1-38,39-76'")
+    ap.add_argument("--mode", default="auto", choices=["auto", "exp", "pred", "MODE_A_PRED_FULL", "MODE_B_PRED_COORD", "MODE_C_EXP_CRYSTAL"], help="Confidence mode override (default: auto; use 'exp' for headerless Cryo-EM/X-ray PDBs)")
     args = ap.parse_args()
     try:
-        run_v2_audit(args.input, args.output, ph=args.ph, salt=args.salt, temp=args.temp, cutoff=args.cutoff, tier2_model_path=args.tier2, split_chains=args.split_chains)
+        run_v2_audit(args.input, args.output, ph=args.ph, salt=args.salt, temp=args.temp, cutoff=args.cutoff, tier2_model_path=args.tier2, split_chains=args.split_chains, force_mode=args.mode)
     except FileNotFoundError as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         sys.exit(2)

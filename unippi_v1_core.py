@@ -43,7 +43,11 @@ STANDARD_AA = {
 MODIFIED_AA_MAP = {
     "SEP": "SER", "TPO": "THR", "PTR": "TYR", "MSE": "MET",
     "CSO": "CYS", "HIP": "HIS", "HID": "HIS", "HIE": "HIS",
-    "MLY": "LYS", "M3L": "LYS", "ALY": "LYS", "HYP": "PRO", "TYS": "TYR", "CSD": "CYS", "CME": "CYS", "OCS": "CYS", "CAS": "CYS", "CSS": "CYS", "SEC": "CYS", "CAF": "CYS", "SCY": "CYS", "SNC": "CYS", "SCH": "CYS", "KCX": "LYS", "LLP": "LYS", "PYL": "LYS", "PCA": "GLU", "CGU": "GLU", "FME": "MET", "M3R": "ARG", "SNN": "ASN", "ACE": "ALA", "NME": "ALA", "NH2": "ALA"
+    "MLY": "LYS", "M3L": "LYS", "ALY": "LYS", "HYP": "PRO", "TYS": "TYR", "CSD": "CYS", "CME": "CYS", "OCS": "CYS", "CAS": "CYS", "CSS": "CYS", "SEC": "CYS", "CAF": "CYS", "SCY": "CYS", "SNC": "CYS", "SCH": "CYS", "KCX": "LYS", "LLP": "LYS", "PYL": "LYS", "PCA": "GLU", "CGU": "GLU", "FME": "MET", "M3R": "ARG", "SNN": "ASN", "ACE": "ALA", "NME": "ALA", "NH2": "ALA",
+    "DAL": "ALA", "DAR": "ARG", "DAS": "ASP", "DCY": "CYS", "DGL": "GLU",
+    "DGN": "GLN", "DHI": "HIS", "DIL": "ILE", "DLE": "LEU", "DLY": "LYS",
+    "MED": "MET", "DPN": "PHE", "DPR": "PRO", "DSN": "SER", "DTH": "THR",
+    "DTR": "TRP", "DTY": "TYR", "DVA": "VAL"
 }
 
 LIPID_DETERGENT_EXCLUDED_GLUE = {
@@ -122,10 +126,17 @@ CRYSTAL_BUFFER_JUNK = {
     "TRS", "CIT", "FMT", "NO3", "BR", "IOD", "IPA", "EOH", "BU1", "BME",
     "NH4", "CAC", "IMD", "EPE", "HEP", "TAR", "TLA", "SUC", "MLI",
     "STE", "OLC", "OLA", "OLB", "PLM", "MYR", "LMT", "DMU", "BOG", "BNG",
-    "NGZ", "OGG", "C8E", "C10", "LDA", "LDAO", "SDS", "F09"
+    "NGZ", "OGG", "C8E", "C10", "LDA", "LDAO", "SDS", "F09",
+    "AZI", "BCT", "C12", "CHA", "CHL", "CLR", "CO3", "CPS", "DDM", "DMP",
+    "DOP", "DPP", "FOS", "NG", "NP4", "OG", "POP", "SCN", "TWE", "TX1"
 }
 METAL_CLUSTERS = {"SF4", "F4S", "FES", "F3S", "FS4", "CLF", "CFM", "MOS", "OEX"}
-CATALYTIC_METALS = {"MG", "ZN", "MN", "CA", "FE", "CU", "CO", "NI"} | METAL_CLUSTERS
+CATALYTIC_METALS = {
+    "MG", "ZN", "MN", "CA", "FE", "CU", "CO", "NI",
+    "CD", "PT", "AU", "HG", "GD", "RU", "OS", "IR", "PD", "W", "MO", "V",
+    "BA", "SR", "LA", "EU", "TB", "YB", "U", "AG", "PB", "BI", "TL",
+    "GA", "IN", "SN", "SB", "CR"
+} | METAL_CLUSTERS
 GLYCAN_RESNAMES = {"NAG", "MAN", "BMA", "FUC", "SIA", "NDG", "GLC", "GAL", "FRU", "FUL", "BGC", "A2G", "NGA", "XYS", "SUC", "TRE", "MAL"}
 NUCLEOBASE_RINGS = {
     "A": {"N1", "C2", "N3", "C4", "C5", "C6", "N7", "C8", "N9"},
@@ -615,7 +626,7 @@ def build_residues(atoms: List[Atom], auto_split_monomer: bool = True) -> Tuple[
 
     return ordered, chains
 
-def parse_companion_json(struct_path: str, ordered_residues: List[Residue]) -> Dict:
+def parse_companion_json(struct_path: str, ordered_residues: List[Residue], meta: Optional[Dict[str, str]] = None) -> Dict:
     folder = os.path.dirname(os.path.abspath(struct_path))
     stem = os.path.splitext(os.path.basename(struct_path))[0]
     import re as _re
@@ -623,18 +634,33 @@ def parse_companion_json(struct_path: str, ordered_residues: List[Residue]) -> D
     m_idx_str = m_idx_match.group(1) if m_idx_match else None
     base_prefix = _re.sub(r"_(?:model|sample)_\d+$", "", stem, flags=_re.IGNORECASE)
 
+    conf_data_empty = {
+        "has_json": False,
+        "iptm": None,
+        "ptm": None,
+        "ranking_score": None,
+        "chain_pair_iptm": {},
+        "orig_chain_order": list(dict.fromkeys(getattr(r, "orig_chain_id", r.chain_id) for r in ordered_residues)),
+        "res_pae_matrix": None
+    }
+    method_u = str((meta or {}).get("method", "")).upper()
+    if any(k in method_u for k in ("X-RAY", "DIFFRACTION", "ELECTRON MICROSCOPY", "NMR")):
+        return conf_data_empty
+
     all_jsons = [
         p for p in sorted(glob.glob(os.path.join(folder, "*.json")))
         if "job_request" not in os.path.basename(p).lower()
         and "unippi_full_report" not in os.path.basename(p).lower()
+        and "v2_full_report" not in os.path.basename(p).lower()
         and "terms_of_use" not in os.path.basename(p).lower()
     ]
     prefix_matched = [
         p for p in all_jsons
-        if base_prefix.lower() in os.path.basename(p).lower()
+        if (base_prefix.lower() in os.path.basename(p).lower() or stem.lower() in os.path.basename(p).lower())
         and (m_idx_str is None or f"_{m_idx_str}.json" in os.path.basename(p).lower() or f"model_{m_idx_str}" in os.path.basename(p).lower() or f"sample_{m_idx_str}" in os.path.basename(p).lower())
     ]
-    json_candidates = prefix_matched if prefix_matched else all_jsons
+    # Strictly require filename prefix/stem match to prevent cross-file JSON contamination
+    json_candidates = prefix_matched
 
     conf_data = {
         "has_json": False,
@@ -832,7 +858,15 @@ def _compute_pca_frame_3x3(coords: List[Vec3]) -> Tuple[Vec3, Vec3, Vec3]:
     c2 = [c0[1]*c1[2] - c0[2]*c1[1], c0[2]*c1[0] - c0[0]*c1[2], c0[0]*c1[1] - c0[1]*c1[0]]
     return ((c0[0], c0[1], c0[2]), (c1[0], c1[1], c1[2]), (c2[0], c2[1], c2[2]))
 
-def compute_residue_sasa(residues: List[Residue]) -> Dict[Tuple[str, int, str], float]:
+def _compute_pca_frame_from_residues(residues: List[Residue]) -> Tuple[Vec3, Vec3, Vec3]:
+    coords = [(a.x, a.y, a.z) for r in residues for a in r.atoms]
+    return _compute_pca_frame_3x3(coords)
+
+
+def compute_residue_sasa(
+    residues: List[Residue],
+    pca_frame: Optional[Tuple[Vec3, Vec3, Vec3]] = None
+) -> Dict[Tuple[str, int, str], float]:
     all_coords: List[Vec3] = []
     all_radii: List[float] = []
     atom_to_res: List[Tuple[str, int, str]] = []
@@ -857,7 +891,7 @@ def compute_residue_sasa(residues: List[Residue]) -> Dict[Tuple[str, int, str], 
         voxels.append(vk)
         grid.setdefault(vk, []).append(idx)
 
-    b0, b1, b2 = _compute_pca_frame_3x3(all_coords)
+    b0, b1, b2 = pca_frame if pca_frame is not None else _compute_pca_frame_3x3(all_coords)
     rot_sphere = [
         (ux*b0[0] + uy*b1[0] + uz*b2[0], ux*b0[1] + uy*b1[1] + uz*b2[1], ux*b0[2] + uy*b1[2] + uz*b2[2])
         for ux, uy, uz in UNIT_SPHERE_64
@@ -1146,8 +1180,11 @@ def detect_pair_modality(ca_id: str, cb_id: str, res_a: List[Residue], res_b: Li
     if "NUCLEIC" in all_t:
         nuc_res = [r for r in (res_a + res_b) if r.entity_type == "NUCLEIC"]
         dna_names = {"DA", "DC", "DG", "DT", "T", "THY", "DI", "5CM", "BRU"}
+        rna_names = {"A", "C", "G", "U", "RA", "RC", "RG", "RU", "ADE", "CYT", "GUA", "URA"}
         has_rna = any(
-            r.canonical_name in ("U", "URA") or any(a.name == "O2'" for a in r.atoms)
+            r.canonical_name in ("U", "URA")
+            or any(a.name == "O2'" for a in r.atoms)
+            or (r.res_name in rna_names and r.res_name not in dna_names)
             for r in nuc_res
         )
         has_dna = any(
@@ -2043,9 +2080,10 @@ def analyze_interface_pair(
         ord_res_a = [r for r in residues_a if residue_plateau_conf(r) >= 0.35] or list(residues_a)
         ord_res_b = [r for r in residues_b if residue_plateau_conf(r) >= 0.35] or list(residues_b)
         if len(ord_res_a) < len(residues_a) or len(ord_res_b) < len(residues_b):
-            sasa_free_a_eff = compute_residue_sasa(ord_res_a)
-            sasa_free_b_eff = compute_residue_sasa(ord_res_b)
-            sasa_comp_eff = compute_residue_sasa(ord_res_a + ord_res_b)
+            eff_pca_frame = _compute_pca_frame_from_residues(ord_res_a + ord_res_b)
+            sasa_free_a_eff = compute_residue_sasa(ord_res_a, pca_frame=eff_pca_frame)
+            sasa_free_b_eff = compute_residue_sasa(ord_res_b, pca_frame=eff_pca_frame)
+            sasa_comp_eff = compute_residue_sasa(ord_res_a + ord_res_b, pca_frame=eff_pca_frame)
         else:
             sasa_free_a_eff, sasa_free_b_eff, sasa_comp_eff = sasa_free_a, sasa_free_b, sasa_complex
         mean_w_intf = mean_list([c["weight_w"] for c in core_conf_contacts], 0.0)
@@ -2669,7 +2707,8 @@ def process_structure_file(
     proline_penalty: float = 0.0,
     custom_mutations: Optional[List[str]] = None,
     split_chain: Optional[str] = None,
-    partner_groups: Optional[str] = None
+    partner_groups: Optional[str] = None,
+    force_mode: Optional[str] = None
 ) -> List[Dict]:
     # Clamp biophysical parameters to valid ranges (matching index.html getValidatedPhysicsParams)
     def _clamp_warn(name, val, lo, hi, default):
@@ -2765,12 +2804,21 @@ def process_structure_file(
     if len(chains) < 2:
         return []
 
-    conf_data = parse_companion_json(filepath, ordered_residues)
+    conf_data = parse_companion_json(filepath, ordered_residues, meta=meta)
     mode = detect_confidence_mode(ordered_residues, meta, conf_data)
+    if force_mode and str(force_mode).strip().lower() not in ("", "auto"):
+        fm = str(force_mode).strip().upper()
+        if fm in ("EXP", "C", "MODE_C", "MODE_C_EXP_CRYSTAL"):
+            mode = "MODE_C_EXP_CRYSTAL"
+        elif fm in ("PRED", "B", "MODE_B", "MODE_B_PRED_COORD"):
+            mode = "MODE_B_PRED_COORD"
+        elif fm in ("A", "FULL", "MODE_A", "MODE_A_PRED_FULL"):
+            mode = "MODE_A_PRED_FULL"
 
-    sasa_complex = compute_residue_sasa(ordered_residues)
+    complex_pca_frame = _compute_pca_frame_from_residues(ordered_residues)
+    sasa_complex = compute_residue_sasa(ordered_residues, pca_frame=complex_pca_frame)
     sasa_free_by_chain: Dict[str, Dict[Tuple[str, int, str], float]] = {
-        cid: compute_residue_sasa(c_res) for cid, c_res in chains.items()
+        cid: compute_residue_sasa(c_res, pca_frame=complex_pca_frame) for cid, c_res in chains.items()
     }
     res_to_global_idx = {r.key: idx for idx, r in enumerate(ordered_residues)}
 
@@ -2795,9 +2843,9 @@ def process_structure_file(
             comp_id_2 = "+".join(g2_ids)
             res_1 = [r for c in g1_ids for r in chains[c]]
             res_2 = [r for c in g2_ids for r in chains[c]]
-            sasa_f1 = sasa_free_by_chain[g1_ids[0]] if len(g1_ids) == 1 else compute_residue_sasa(res_1)
-            sasa_f2 = sasa_free_by_chain[g2_ids[0]] if len(g2_ids) == 1 else compute_residue_sasa(res_2)
-            sasa_grp = compute_residue_sasa(res_1 + res_2)
+            sasa_f1 = sasa_free_by_chain[g1_ids[0]] if len(g1_ids) == 1 else compute_residue_sasa(res_1, pca_frame=complex_pca_frame)
+            sasa_f2 = sasa_free_by_chain[g2_ids[0]] if len(g2_ids) == 1 else compute_residue_sasa(res_2, pca_frame=complex_pca_frame)
+            sasa_grp = compute_residue_sasa(res_1 + res_2, pca_frame=complex_pca_frame)
             grp_pair = analyze_interface_pair(
                 comp_id_1, comp_id_2, res_1, res_2, res_to_global_idx,
                 mode, conf_data, sasa_grp, sasa_f1, sasa_f2,
@@ -2834,7 +2882,7 @@ def process_structure_file(
                 )
                 if not has_prox:
                     continue
-                pair_sasa_complex = compute_residue_sasa(chains[ca] + chains[cb])
+                pair_sasa_complex = compute_residue_sasa(chains[ca] + chains[cb], pca_frame=complex_pca_frame)
             else:
                 pair_sasa_complex = sasa_complex
 
@@ -2857,7 +2905,7 @@ def process_structure_file(
         for d_unit in duplex_units:
             comp_id_d = "+".join(d_unit)
             res_d = [r for c in d_unit for r in chains[c]]
-            sasa_d_free = compute_residue_sasa(res_d)
+            sasa_d_free = compute_residue_sasa(res_d, pca_frame=complex_pca_frame)
             for pc in chain_ids:
                 if pc in d_unit or not chains[pc]:
                     continue
@@ -2866,7 +2914,7 @@ def process_structure_file(
                 has_prox = any(math.dist(ra.centroid, rb.centroid) <= 16.0 for ra in chains[pc] for rb in res_d)
                 if not has_prox:
                     continue
-                sasa_d_comp = compute_residue_sasa(chains[pc] + res_d)
+                sasa_d_comp = compute_residue_sasa(chains[pc] + res_d, pca_frame=complex_pca_frame)
                 d_pair = analyze_interface_pair(
                     pc, comp_id_d, chains[pc], res_d, res_to_global_idx,
                     mode, conf_data, sasa_d_comp,
@@ -2913,8 +2961,8 @@ def process_structure_file(
                 m2, v2, _in2, _out2 = partner_hits[1]
                 comp_res_m = chains[m1] + chains[m2]
                 comp_id_m = f"{m1}+{m2}"
-                sasa_m_free = compute_residue_sasa(comp_res_m)
-                sasa_tern_comp = compute_residue_sasa(comp_res_m + lc_res)
+                sasa_m_free = compute_residue_sasa(comp_res_m, pca_frame=complex_pca_frame)
+                sasa_tern_comp = compute_residue_sasa(comp_res_m + lc_res, pca_frame=complex_pca_frame)
                 t_pair = analyze_interface_pair(
                     comp_id_m, lc, comp_res_m, lc_res, res_to_global_idx,
                     mode, conf_data, sasa_tern_comp,
@@ -3083,8 +3131,37 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
     tmp_dir = None
     if os.path.isfile(target) and target.lower().endswith(".zip"):
         tmp_dir = tempfile.mkdtemp(prefix="unippi_zip_")
+        MAX_ZIP_MEMBERS = 500
+        MAX_ZIP_TOTAL_BYTES = 512 * 1024 * 1024
+        MAX_ZIP_FILE_BYTES = 200 * 1024 * 1024
+        real_tmp = os.path.realpath(tmp_dir)
         with zipfile.ZipFile(target, "r") as zf:
-            zf.extractall(tmp_dir)
+            infos = zf.infolist()
+            if len(infos) > MAX_ZIP_MEMBERS:
+                raise ValueError(f"Zip archive exceeds maximum member limit ({len(infos)} > {MAX_ZIP_MEMBERS})")
+            total_bytes = 0
+            for info in infos:
+                if info.is_dir():
+                    continue
+                if info.file_size > MAX_ZIP_FILE_BYTES:
+                    raise ValueError(f"Zip member '{info.filename}' exceeds single-file limit ({info.file_size} bytes)")
+                total_bytes += info.file_size
+                if total_bytes > MAX_ZIP_TOTAL_BYTES:
+                    raise ValueError(f"Zip archive exceeds uncompressed size limit ({total_bytes} > {MAX_ZIP_TOTAL_BYTES} bytes)")
+                dest_path = os.path.realpath(os.path.join(real_tmp, info.filename))
+                if not (dest_path == real_tmp or dest_path.startswith(real_tmp + os.sep)):
+                    raise ValueError(f"Blocked Zip-Slip path traversal in member: {info.filename}")
+                os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+                with zf.open(info, "r") as src_f, open(dest_path, "wb") as dst_f:
+                    written = 0
+                    while True:
+                        chunk = src_f.read(65536)
+                        if not chunk:
+                            break
+                        written += len(chunk)
+                        if written > MAX_ZIP_FILE_BYTES:
+                            raise ValueError(f"Zip member '{info.filename}' exceeded decompressed byte limit")
+                        dst_f.write(chunk)
         search_root = tmp_dir
         files = sorted(
             glob.glob(os.path.join(search_root, "**", "*.cif"), recursive=True)
@@ -3108,7 +3185,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v1.0): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.0): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")

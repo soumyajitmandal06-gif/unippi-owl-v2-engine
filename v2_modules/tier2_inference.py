@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-UniPPI-OWL v2.0 — Tier-2 Structure-Aware pLM Residual Inference Engine (v2.0.5 Hardened)
+UniPPI-OWL v2.0 — Tier-2 Structure-Aware pLM Residual Inference Engine (v2.1.0 Hardened)
 Extracts 6.0 A interface sequences directly from unippi_v1_core structures (zero BioPython required),
 computes symmetry-invariant ESM-2 interface embeddings on GPU (or CPU fallback), and applies the
 trained Ridge+MLP residual head to refine Tier-1 dG_v1 -> dG_v2_tier2 & Kd_v2_tier2_nM.
-Security & robustness upgrades (v2.0.5):
+Security & robustness upgrades (v2.1.0):
   - Restricted safe Unpickler whitelist (blocks arbitrary code execution in untrusted .pkl files)
   - Interface-centered 1022-aa sliding window for long chains (>1022 aa) with explicit truncation flag
   - Overflow-safe exp clamping for Kd_v2_tier2_nM
@@ -148,13 +148,23 @@ def run_tier2_inference_on_records(
         return np.concatenate([vecs.mean(axis=0), vecs.max(axis=0)], axis=0), truncated, offset
 
     outputs = []
-    safe_temp = max(200.0, float(temp_k or 298.15))
+    try:
+        _tk = float(temp_k if temp_k is not None else 298.15)
+        safe_temp = max(200.0, min(500.0, _tk)) if math.isfinite(_tk) else 298.15
+    except (TypeError, ValueError):
+        safe_temp = 298.15
     for r in records:
         if r.get("modality") != "PROTEIN-PROTEIN":
             continue
         cid = str(r.get("complex_id") or "")
         cp = str(r.get("chain_pair") or "")
-        dg_v1 = float(r.get("dG_uni_kcal", 0.0))
+        _raw_dg = r.get("dG_uni_kcal")
+        try:
+            dg_v1 = float(_raw_dg) if _raw_dg is not None else 0.0
+            if not math.isfinite(dg_v1):
+                dg_v1 = 0.0
+        except (TypeError, ValueError):
+            dg_v1 = 0.0
         key_map = {
             "dG_uni_kcal": dg_v1,
             "UIS": float(r.get("UIS", 0.0) or 0.0),
@@ -183,7 +193,9 @@ def run_tier2_inference_on_records(
             x_all = np.hstack([bundle["sc_phys"].transform(xp) * 2.0, bundle["sc_plm"].transform(x_plm)])
             res_pred = float(0.65 * bundle["ridge"].predict(x_all)[0] + 0.35 * bundle["mlp"].predict(x_all)[0])
         else:
-            z = (xp - bundle["mu"]) / bundle["sd"]
+            sd_arr = np.asarray(bundle["sd"], dtype=np.float64)
+            safe_sd = np.where(np.isfinite(sd_arr) & (np.abs(sd_arr) > 1e-12), sd_arr, 1.0)
+            z = (xp - np.asarray(bundle["mu"], dtype=np.float64)) / safe_sd
             res_pred = float(bundle["ym"] + (z @ bundle["w_r"])[0])
 
         dg_v2 = dg_v1 + res_pred

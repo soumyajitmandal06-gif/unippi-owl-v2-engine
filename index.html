@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="unippi-owl-build" content="2.0.4" />
+  <meta name="unippi-owl-build" content="2.1.0" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
@@ -1721,7 +1721,7 @@
     const VDW_RADII = { H:1.20, C:1.70, N:1.55, O:1.52, S:1.80, P:1.80, F:1.47, CL:1.75, BR:1.85, I:1.98, MG:1.73, ZN:1.39, CA:2.31, FE:1.40, CO:1.40, MN:1.40, CU:1.40, NI:1.63, SE:1.90, NA:2.27, K:2.75 };
     const STANDARD_AA = new Set(["ALA","ARG","ASN","ASP","CYS","GLN","GLU","GLY","HIS","ILE","LEU","LYS","MET","PHE","PRO","SER","THR","TRP","TYR","VAL"]);
     const AA_ORDER_20 = ["ALA","VAL","LEU","ILE","MET","PHE","TRP","TYR","PRO","GLY","SER","THR","CYS","ASN","GLN","HIS","LYS","ARG","ASP","GLU"];
-    const MODIFIED_AA_MAP = { SEP:"SER", TPO:"THR", PTR:"TYR", MSE:"MET", CSO:"CYS", HIP:"HIS", HID:"HIS", HIE:"HIS", MLY:"LYS", M3L:"LYS", ALY:"LYS", HYP:"PRO", TYS:"TYR", CSD:"CYS", CME:"CYS", OCS:"CYS", CAS:"CYS", CSS:"CYS", SEC:"CYS", CAF:"CYS", SCY:"CYS", SNC:"CYS", SCH:"CYS", KCX:"LYS", LLP:"LYS", PYL:"LYS", PCA:"GLU", CGU:"GLU", FME:"MET", M3R:"ARG", SNN:"ASN", ACE:"ALA", NME:"ALA", NH2:"ALA"};
+    const MODIFIED_AA_MAP = { SEP:"SER", TPO:"THR", PTR:"TYR", MSE:"MET", CSO:"CYS", HIP:"HIS", HID:"HIS", HIE:"HIS", MLY:"LYS", M3L:"LYS", ALY:"LYS", HYP:"PRO", TYS:"TYR", CSD:"CYS", CME:"CYS", OCS:"CYS", CAS:"CYS", CSS:"CYS", SEC:"CYS", CAF:"CYS", SCY:"CYS", SNC:"CYS", SCH:"CYS", KCX:"LYS", LLP:"LYS", PYL:"LYS", PCA:"GLU", CGU:"GLU", FME:"MET", M3R:"ARG", SNN:"ASN", ACE:"ALA", NME:"ALA", NH2:"ALA", DAL:"ALA", DAR:"ARG", DAS:"ASP", DCY:"CYS", DGL:"GLU", DGN:"GLN", DHI:"HIS", DIL:"ILE", DLE:"LEU", DLY:"LYS", MED:"MET", DPN:"PHE", DPR:"PRO", DSN:"SER", DTH:"THR", DTR:"TRP", DTY:"TYR", DVA:"VAL"};
     const LIPID_DETERGENT_EXCLUDED_GLUE = new Set(["CLR","CHOL","Y01","OLC","OLA","OLB","PLM","MYR","STE","LMT","DMU","BOG","BNG","NGZ","OGG","C8E","C10","LDA","LDAO","SDS","POPE","POPC","DOPC","DPPC","DMPC","CDL","PGV","P6G","PE4","PGE","PEG","1PE","2PE","PG4","F09","NAG","MAN","BMA","FUC","SIA","NDG","GLC","GAL","FRU","SUC","TRE","MAL"]);
     function escapeHtml(s) {
       return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -1736,9 +1736,9 @@
       return n === null ? defVal : Math.max(0.0, Math.min(31.75, n));
     }
     const NUCLEOTIDES = new Set(["A","C","G","U","DA","DC","DG","DT","ADE","CYT","GUA","THY","URA"]);
-    const CRYSTAL_BUFFER_JUNK = new Set(["HOH","WAT","DOD","GOL","EDO","PEG","PGE","PG4","1PE","2PE","PE4","P6G","MPD","SO4","PO4","CL","NA","K","ACT","ACY","DMS","MES","TRS","CIT","FMT","NO3","BR","IOD","IPA","EOH","BU1","BME","NH4","CAC","IMD","EPE","HEP","TAR","TLA","SUC","MLI","STE","OLC","OLA","OLB","PLM","MYR","LMT","DMU","BOG","BNG","NGZ","OGG","C8E","C10","LDA","LDAO","SDS","F09"]);
+    const CRYSTAL_BUFFER_JUNK = new Set(["HOH","WAT","DOD","GOL","EDO","PEG","PGE","PG4","1PE","2PE","PE4","P6G","MPD","SO4","PO4","CL","NA","K","ACT","ACY","DMS","MES","TRS","CIT","FMT","NO3","BR","IOD","IPA","EOH","BU1","BME","NH4","CAC","IMD","EPE","HEP","TAR","TLA","SUC","MLI","STE","OLC","OLA","OLB","PLM","MYR","LMT","DMU","BOG","BNG","NGZ","OGG","C8E","C10","LDA","LDAO","SDS","F09","AZI","BCT","C12","CHA","CHL","CLR","CO3","CPS","DDM","DMP","DOP","DPP","FOS","NG","NP4","OG","POP","SCN","TWE","TX1"]);
     const METAL_CLUSTERS = new Set(["SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX"]);
-    const CATALYTIC_METALS = new Set(["MG","ZN","MN","CA","FE","CU","CO","NI","SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX"]);
+    const CATALYTIC_METALS = new Set(["MG","ZN","MN","CA","FE","CU","CO","NI","CD","PT","AU","HG","GD","RU","OS","IR","PD","W","MO","V","BA","SR","LA","EU","TB","YB","U","AG","PB","BI","TL","GA","IN","SN","SB","CR","SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX"]);
     const GLYCAN_RESNAMES = new Set(["NAG","MAN","BMA","FUC","SIA","NDG","GLC","GAL","FRU","FUL","BGC","A2G","NGA","XYS","SUC","TRE","MAL"]);
     const NUCLEOBASE_RINGS = {
       A: new Set(["N1","C2","N3","C4","C5","C6","N7","C8","N9"]),
@@ -1962,7 +1962,8 @@
       if (allT.has("NUCLEIC")) {
         const nucRes = [...resA, ...resB].filter(r => r.entityType === "NUCLEIC");
         const DNA_NAMES = new Set(["DA", "DC", "DG", "DT", "T", "THY", "DI", "5CM", "BRU"]);
-        const hasRna = nucRes.some(r => r.canonicalName === "U" || r.canonicalName === "URA" || r.atoms.some(a => a.name === "O2'"));
+        const RNA_NAMES = new Set(["A","C","G","U","RA","RC","RG","RU","ADE","CYT","GUA","URA"]);
+        const hasRna = nucRes.some(r => r.canonicalName === "U" || r.canonicalName === "URA" || r.atoms.some(a => a.name === "O2'") || (RNA_NAMES.has(r.resName) && !DNA_NAMES.has(r.resName)));
         let hasDna = nucRes.some(r => (DNA_NAMES.has(r.resName) || DNA_NAMES.has(r.canonicalName)) && !r.atoms.some(a => a.name === "O2'"));
         if (!hasRna && !hasDna) hasDna = true;
         const tag = (hasRna && hasDna) ? "RNA/DNA" : (hasRna ? "RNA" : "DNA");
@@ -2702,7 +2703,13 @@
       return [c0, c1, c2];
     }
 
-    function computeResidueSASA(residues) {
+    function computePcaFrameFromResiduesJS(residues) {
+      const coords = [];
+      for (const r of residues) for (const a of r.atoms) coords.push([a.x, a.y, a.z]);
+      return computePcaFrame3x3JS(coords);
+    }
+
+    function computeResidueSASA(residues, pcaFrame = null) {
       const coords = [], radii = [], resKeys = [];
       const sasaMap = {};
       for (const r of residues) {
@@ -2723,7 +2730,7 @@
         if (!grid.has(vk)) grid.set(vk, []);
         grid.get(vk).push(i);
       }
-      const [b0, b1, b2] = computePcaFrame3x3JS(coords);
+      const [b0, b1, b2] = pcaFrame || computePcaFrame3x3JS(coords);
       const rotSphere = UNIT_SPHERE_64.map(([ux, uy, uz]) => [
         ux*b0[0] + uy*b1[0] + uz*b2[0],
         ux*b0[1] + uy*b1[1] + uz*b2[1],
@@ -3044,7 +3051,8 @@
         if (paeMat) {
           const ia = resToIdx.get(ra.key), ib = resToIdx.get(rb.key);
           const mp = 0.5 * (paeMat[ia][ib] + paeMat[ib][ia]);
-          return [ca * cb * Math.exp(-Math.max(0.0, mp - 3.5) / lambdaPae), mp];
+          const safeLam = (Number.isFinite(lambdaPae) && lambdaPae > 0.0) ? Math.max(0.5, lambdaPae) : 8.0;
+          return [ca * cb * Math.exp(-Math.max(0.0, mp - 3.5) / safeLam), mp];
         }
         return [ca * cb, 3.5];
       };
@@ -3295,9 +3303,10 @@
         ordResA = tmpA.length ? tmpA : resA;
         ordResB = tmpB.length ? tmpB : resB;
         if (ordResA.length < resA.length || ordResB.length < resB.length) {
-          sasaFreeAEff = computeResidueSASA(ordResA);
-          sasaFreeBEff = computeResidueSASA(ordResB);
-          sasaCompEff = computeResidueSASA([...ordResA, ...ordResB]);
+          const effPca = computePcaFrameFromResiduesJS([...ordResA, ...ordResB]);
+          sasaFreeAEff = computeResidueSASA(ordResA, effPca);
+          sasaFreeBEff = computeResidueSASA(ordResB, effPca);
+          sasaCompEff = computeResidueSASA([...ordResA, ...ordResB], effPca);
         }
         meanW = meanArr(coreConfContacts.map(c => c.weight), 0.0);
       } else {
@@ -3775,9 +3784,10 @@
         const { splitSpec } = getValidatedPhysicsParams(false);
         ({ ordered, chains } = applyDomainSplitJS(ordered, chains, splitSpec));
         const cIds = Object.keys(chains);
-        const sasaCompFull = computeResidueSASA(ordered);
+        const complexPca = computePcaFrameFromResiduesJS(ordered);
+        const sasaCompFull = computeResidueSASA(ordered, complexPca);
         const sasaFree = {};
-        for (const cid of cIds) sasaFree[cid] = computeResidueSASA(chains[cid]);
+        for (const cid of cIds) sasaFree[cid] = computeResidueSASA(chains[cid], complexPca);
         const resToIdx = new Map(ordered.map((r, i) => [r.key, i]));
         const tot = ordered.length;
         const paeMat = Array.from({length: tot}, (_, r) => Array.from({length: tot}, (__, c) => {
@@ -3789,7 +3799,7 @@
         for (let ci = 0; ci < cIds.length; ci++) {
           for (let cj = ci + 1; cj < cIds.length; cj++) {
             const ca = cIds[ci], cb = cIds[cj];
-            const pairSasa = (cIds.length === 2) ? sasaCompFull : computeResidueSASA([...chains[ca], ...chains[cb]]);
+            const pairSasa = (cIds.length === 2) ? sasaCompFull : computeResidueSASA([...chains[ca], ...chains[cb]], complexPca);
             const res = analyzePairJS(name, ca, cb, chains[ca], chains[cb], ordered, resToIdx, "MODE_A_PRED_FULL", { iptm: cfg.iptm, res_pae_matrix: paeMat }, pairSasa, sasaFree[ca], sasaFree[cb], tempK, lambdaPae, cIds.length === 2);
             if (res) {
               res.rawStructText = rawCifText;
@@ -4005,9 +4015,10 @@
           }
         }
 
-        const sasaCompFull = computeResidueSASA(ordered);
+        const complexPca = computePcaFrameFromResiduesJS(ordered);
+        const sasaCompFull = computeResidueSASA(ordered, complexPca);
         const sasaFree = {};
-        for (const cid of cIds) sasaFree[cid] = computeResidueSASA(chains[cid]);
+        for (const cid of cIds) sasaFree[cid] = computeResidueSASA(chains[cid], complexPca);
         const resToIdx = new Map(ordered.map((r, i) => [r.key, i]));
         const isBinary = (cIds.length === 2);
         const origChainOrder = [...new Set(ordered.map(r => r.origChainId || r.chainId))];
@@ -4022,9 +4033,9 @@
             const compId1 = g1Ids.join("+"), compId2 = g2Ids.join("+");
             const res1 = g1Ids.flatMap(c => chains[c]);
             const res2 = g2Ids.flatMap(c => chains[c]);
-            const sasaF1 = g1Ids.length === 1 ? sasaFree[g1Ids[0]] : computeResidueSASA(res1);
-            const sasaF2 = g2Ids.length === 1 ? sasaFree[g2Ids[0]] : computeResidueSASA(res2);
-            const sasaGrp = computeResidueSASA([...res1, ...res2]);
+            const sasaF1 = g1Ids.length === 1 ? sasaFree[g1Ids[0]] : computeResidueSASA(res1, complexPca);
+            const sasaF2 = g2Ids.length === 1 ? sasaFree[g2Ids[0]] : computeResidueSASA(res2, complexPca);
+            const sasaGrp = computeResidueSASA([...res1, ...res2], complexPca);
             const gRes = analyzePairJS(stem, compId1, compId2, res1, res2, ordered, resToIdx, mode, { iptm, chain_pair_iptm: chainPairIptm, orig_chain_order: origChainOrder, res_pae_matrix: paeMat }, sasaGrp, sasaF1, sasaF2, tempK, lambdaPae, true);
             if (gRes) {
               gRes.rawStructText = text;
@@ -4057,7 +4068,7 @@
                 if (hasProx) break;
               }
               if (!hasProx) continue;
-              pairSasaComp = computeResidueSASA([...chains[ca], ...chains[cb]]);
+              pairSasaComp = computeResidueSASA([...chains[ca], ...chains[cb]], complexPca);
             }
             const oi = origChainOrder.indexOf(chains[ca][0]?.origChainId || ca);
             const oj = origChainOrder.indexOf(chains[cb][0]?.origChainId || cb);
@@ -4075,7 +4086,7 @@
           for (const dUnit of duplexUnits) {
             const compIdD = dUnit.join("+");
             const resD = dUnit.flatMap(c => chains[c]);
-            const sasaDFree = computeResidueSASA(resD);
+            const sasaDFree = computeResidueSASA(resD, complexPca);
             for (const pc of cIds) {
               if (dUnit.includes(pc) || !chains[pc] || !chains[pc].length) continue;
               const pt = chains[pc][0].entityType;
@@ -4086,7 +4097,7 @@
                 if (hasProx) break;
               }
               if (!hasProx) continue;
-              const sasaDComp = computeResidueSASA([...chains[pc], ...resD]);
+              const sasaDComp = computeResidueSASA([...chains[pc], ...resD], complexPca);
               const dRes = analyzePairJS(stem, pc, compIdD, chains[pc], resD, ordered, resToIdx, mode, { iptm, chain_pair_iptm: chainPairIptm, orig_chain_order: origChainOrder, res_pae_matrix: paeMat }, sasaDComp, sasaFree[pc], sasaDFree, tempK, lambdaPae, false);
               if (dRes) {
                 dRes.rawStructText = text;
@@ -4125,8 +4136,8 @@
               const [m1, v1, in1, out1] = partnerHits[0], [m2, v2, in2, out2] = partnerHits[1];
               const compResM = [...chains[m1], ...chains[m2]];
               const compIdM = `${m1}+${m2}`;
-              const sasaMFree = computeResidueSASA(compResM);
-              const sasaTernComp = computeResidueSASA([...compResM, ...lcRes]);
+              const sasaMFree = computeResidueSASA(compResM, complexPca);
+              const sasaTernComp = computeResidueSASA([...compResM, ...lcRes], complexPca);
               const tRes = analyzePairJS(stem, compIdM, lc, compResM, lcRes, ordered, resToIdx, mode, { iptm, chain_pair_iptm: chainPairIptm, orig_chain_order: origChainOrder, res_pae_matrix: paeMat }, sasaTernComp, sasaMFree, sasaFree[lc], tempK, lambdaPae, false);
               if (tRes) {
                 tRes.rawStructText = text;
@@ -4586,9 +4597,13 @@
       if (String(mode || "").toUpperCase().includes("EXP")) {
         return uVal >= 0.45 ? "EXPERIMENTAL_BIOPHYSICAL" : "EXPERIMENTAL_WEAK_OR_CRYSTAL";
       }
-      const ipOk = (ipsae === null || ipsae === undefined) || (Number(ipsae) >= 0.45);
-      const pd2Ok = (pdockq2 === null || pdockq2 === undefined) || (Number(pdockq2) >= 0.23);
-      const jacOk = (meanJac === null || meanJac === undefined) || (Number(meanJac) >= 0.45);
+      const hasIp = (ipsae !== null && ipsae !== undefined && Number.isFinite(Number(ipsae)));
+      const hasPd2 = (pdockq2 !== null && pdockq2 !== undefined && Number.isFinite(Number(pdockq2)));
+      const hasJac = (meanJac !== null && meanJac !== undefined && Number.isFinite(Number(meanJac)));
+      const ipOk = !hasIp || (Number(ipsae) >= 0.45);
+      const pd2Ok = !hasPd2 || (Number(pdockq2) >= 0.23);
+      const jacOk = !hasJac || (Number(meanJac) >= 0.45);
+      if (uVal >= 0.45 && !hasIp && !hasPd2 && !hasJac) return "UIS_ONLY_PASS";
       if (uVal >= 0.45 && ipOk && pd2Ok && jacOk) return "HIGH_CONF_CONSENSUS";
       if (uVal >= 0.45 && (!ipOk || !pd2Ok || !jacOk)) return "IDR_RESCUED_BINDER";
       if (uVal >= 0.25 || (ipsae !== null && ipsae !== undefined && Number(ipsae) >= 0.45) || (pdockq2 !== null && pdockq2 !== undefined && Number(pdockq2) >= 0.23)) return "BORDERLINE_FLEXIBLE";
@@ -4602,19 +4617,21 @@
     function computeAlanineHotspotsJS(rec, topN = 10) {
       const contacts = rec?.contacts || [];
       const resMap = {};
+      const _sf = v => { const n = Number(v); return (Number.isFinite(n) && n > 0) ? n : 0; };
       for (const c of contacts) {
-        const eChan = 1.60*(c.sb||0) + 0.75*(c.hb||0) + 1.10*(c.pi||0) + 1.25*(c.catpi||0) + 0.45*(c.hp||0) + 0.85*(c.xb||0) + 2.10*(c.mcoord||0);
+        const eChan = 1.60*_sf(c.sb) + 0.75*_sf(c.hb) + 1.10*_sf(c.pi) + 1.25*_sf(c.catpi ?? c.cat_pi) + 0.45*_sf(c.hp) + 0.85*_sf(c.xb ?? c.x_bond) + 2.10*_sf(c.mcoord ?? c.metal_coord);
         const baseE = eChan > 0 ? eChan : 0.15;
         const _wRaw = (c.weight === null || c.weight === undefined) ? 1.0 : Number(c.weight);
         const w = clamp(Number.isFinite(_wRaw) ? _wRaw : 1.0, 0, 1);
-        const pae = Number.isFinite(Number(c.pae)) ? Number(c.pae) : null;
+        const pae = (c.pae !== null && c.pae !== undefined && Number.isFinite(Number(c.pae))) ? Math.max(0.0, Number(c.pae)) : null;
         for (const side of ["A", "B"]) {
           const raw = side === "A" ? (c.resA || c.res_a) : (c.resB || c.res_b);
           if (!raw || !String(raw).includes(":")) continue;
           const [ch, rest] = String(raw).split(":", 2);
           const m = rest.trim().match(/^([A-Za-z]+)(-?\d+.*)$/);
           const rn = m ? m[1].toUpperCase() : rest.trim().toUpperCase();
-          if (!V2_MUTABLE_AA.has(rn)) continue;
+          const canonRn = MODIFIED_AA_MAP[rn] || rn;
+          if (!V2_MUTABLE_AA.has(canonRn)) continue;
           const rkey = `${ch}:${rn}${m ? m[2] : ""}`;
           if (!resMap[rkey]) resMap[rkey] = { residue: rkey, ddgRaw: 0, ddgConf: 0, n: 0, ws: [], paes: [] };
           resMap[rkey].ddgRaw += baseE;
@@ -4635,8 +4652,23 @@
       }).sort((a,b) => (Math.round(b.ddgConf*100) - Math.round(a.ddgConf*100)) || (Math.round(b.ddgRaw*100) - Math.round(a.ddgRaw*100)) || a.residue.localeCompare(b.residue)).slice(0, topN);
     }
 
-    function computeEnsembleJaccardJS(allResults, chainPair) {
-      const subset = allResults.filter(x => x.chain_pair === chainPair);
+    function extractEnsembleFamilyJS(complexId) {
+      let s = String(complexId || "").trim();
+      if (!s) return "default";
+      s = s.replace(/(?:[_\-.]?(?:model|sample|seed|rank|pred|frame)[_\-.]?\d+)+$/i, "");
+      s = s.replace(/[_\-.]+\d+$/, "");
+      return s || String(complexId || "default");
+    }
+
+    function computeEnsembleJaccardJS(allResults, chainPair, targetComplexId = null) {
+      let subset = allResults.filter(x => x.chain_pair === chainPair);
+      if (targetComplexId) {
+        const targetFam = extractEnsembleFamilyJS(targetComplexId);
+        subset = subset.filter(x => extractEnsembleFamilyJS(x.complex_id) === targetFam);
+      } else {
+        const fams = new Set(subset.map(x => extractEnsembleFamilyJS(x.complex_id)));
+        if (fams.size > 1) return null;
+      }
       if (subset.length < 2) return null;
       const sets = subset.map(r => new Set((r.contacts || []).map(c => `${c.resA || c.res_a}-${c.resB || c.res_b}`)));
       const jacs = [];
@@ -4724,7 +4756,7 @@
       if (!panel || !tbody || !rec) return;
 
       const hotspots = computeAlanineHotspotsJS(rec, 10);
-      const jac = computeEnsembleJaccardJS(ALL_RESULTS, rec.chain_pair);
+      const jac = computeEnsembleJaccardJS(ALL_RESULTS, rec.chain_pair, rec.complex_id);
       panel.style.display = "block";
       if (jBadge) {
         const quadVerdict = computeQuadSignalVerdictJS(Number(rec.UIS || 0), rec.ipsae ?? null, rec.pdockq2 ?? null, jac ? jac.meanJ : null, rec.mode);
@@ -5559,7 +5591,7 @@
       };
       const rows = [cols.join(sep)];
       for (const r of ALL_RESULTS) {
-        const jac = computeEnsembleJaccardJS(ALL_RESULTS, r.chain_pair);
+        const jac = computeEnsembleJaccardJS(ALL_RESULTS, r.chain_pair, r.complex_id);
         const qVerdict = computeQuadSignalVerdictJS(Number(r.UIS || 0), r.ipsae ?? null, r.pdockq2 ?? null, jac ? jac.meanJ : null, r.mode);
         rows.push(cols.map(c => {
           if (c === "model_version") return escCell(typeof MODEL_VERSION !== "undefined" ? MODEL_VERSION : "UniPPI-v2.0");
@@ -5707,7 +5739,8 @@
       const rows = [];
       for (const m of r.mutCatalog) {
         const ci = m.cInfo || { sb:0, hb:0, hp:0, pi:0, xb:0 };
-        const ddgEst = 0.85 * ci.sb + 0.55 * ci.hb + 0.85 * ci.pi + 0.55 * (ci.xb || 0) + 0.14 * ci.hp + 1.15 * clamp(m.fBuried, 0, 1);
+        const v2Map = r._v2HotspotMap || (r._v2HotspotMap = Object.fromEntries(computeAlanineHotspotsJS(r, 200).map(h => [h.residue, h.ddgConf])));
+        const ddgEst = (v2Map[m.label] !== undefined) ? v2Map[m.label] : (0.85 * ci.sb + 0.55 * ci.hb + 0.85 * ci.pi + 0.55 * (ci.xb || 0) + 0.14 * ci.hp + 1.15 * clamp(m.fBuried, 0, 1));
         if (ddgEst < 0.35 && m.fBuried < 0.10) continue;
         const tier = ddgEst >= 2.0 ? "CRITICAL HOTSPOT" : (ddgEst >= 1.0 ? "STRONG HOTSPOT" : "SUPPORTING");
         const mutHint = m.entityType === "NUCLEIC" ? " [nt sub]" : (m.entityType === "LIGAND" ? " [ligand]" : (m.wtName === "ALA" ? " [WT=Ala→D/G]" : (m.wtName === "GLY" ? " [WT=Gly→D/W]" : "")));
@@ -6157,6 +6190,11 @@
         const m = tok.match(/^([A-Z])(\d+)([A-Z])$/);
         if (!m) { warnings.push(`Skipped unrecognized mutation '${tok}' (use e.g. F163L or G8U).`); continue; }
         const wt = m[1], reqNum = parseInt(m[2], 10), mut = m[3];
+        const validAlphabet = (kind === "rna") ? "ACGU" : ((kind === "dna") ? "ACGT" : "ACDEFGHIKLMNPQRSTVWY");
+        if (!validAlphabet.includes(mut)) {
+          warnings.push(`Mutation ${tok} SKIPPED: '${mut}' is not a valid canonical ${(kind === "rna" || kind === "dna") ? kind.toUpperCase() + " base" : "amino acid"} (${validAlphabet}).`);
+          continue;
+        }
         const idx = usePdbMap ? resNums.indexOf(reqNum) : (reqNum - 1);
         if (idx < 0 || idx >= arr.length) {
           warnings.push(usePdbMap ? `Mutation ${tok} skipped: PDB residue #${reqNum} is absent from resolved coordinates (missing loop/tail).` : `Mutation ${tok} out of range (length ${arr.length}).`);
@@ -7153,8 +7191,8 @@
           }
         }
         const mode = detectConfidenceModeJS(ordered, meta, hasJson, paeMat);
-        const sasaCompFull = computeResidueSASA(ordered), sasaFree = {};
-        for (const cid of cIds) sasaFree[cid] = computeResidueSASA(chains[cid]);
+        const complexPca = computePcaFrameFromResiduesJS(ordered), sasaCompFull = computeResidueSASA(ordered, complexPca), sasaFree = {};
+        for (const cid of cIds) sasaFree[cid] = computeResidueSASA(chains[cid], complexPca);
         const resToIdx = new Map(ordered.map((r, i) => [r.key, i]));
         const isBinary = (cIds.length === 2);
         const origOrder = [...new Set(ordered.map(r => r.origChainId || r.chainId))];
@@ -7166,7 +7204,7 @@
             let pairSasa = sasaCompFull;
             if (!isBinary) {
               if (!chains[ca].some(ra => chains[cb].some(rb => dist3(ra.centroid, rb.centroid) <= 16.0))) continue;
-              pairSasa = computeResidueSASA([...chains[ca], ...chains[cb]]);
+              pairSasa = computeResidueSASA([...chains[ca], ...chains[cb]], complexPca);
             }
             const oi = origOrder.indexOf(chains[ca][0]?.origChainId || ca), oj = origOrder.indexOf(chains[cb][0]?.origChainId || cb);
             const pIptm = (Array.isArray(chainPairIptm) && oi>=0 && oj>=0 && oi!==oj && chainPairIptm[oi] && typeof chainPairIptm[oi][oj]==="number") ? chainPairIptm[oi][oj] : iptm;
@@ -7192,7 +7230,7 @@
               hits.sort((a,b)=>b[1]-a[1]);
               const [m1] = hits[0], [m2] = hits[1];
               const compM = [...chains[m1], ...chains[m2]], cidM = `${m1}+${m2}`;
-              const tRes = analyzePairJS(stem, cidM, lc, compM, lcRes, ordered, resToIdx, mode, { iptm, chain_pair_iptm: chainPairIptm, orig_chain_order: origOrder, res_pae_matrix: paeMat }, computeResidueSASA([...compM, ...lcRes]), computeResidueSASA(compM), sasaFree[lc], tempK, lambdaPae, false);
+              const tRes = analyzePairJS(stem, cidM, lc, compM, lcRes, ordered, resToIdx, mode, { iptm, chain_pair_iptm: chainPairIptm, orig_chain_order: origOrder, res_pae_matrix: paeMat }, computeResidueSASA([...compM, ...lcRes], complexPca), computeResidueSASA(compM, complexPca), sasaFree[lc], tempK, lambdaPae, false);
               if (tRes) out.push(tRes);
             }
           }
@@ -7258,16 +7296,29 @@
       return x < (a + 1) / (a + b + 2) ? bt * cf(x, a, b) / a : 1 - bt * cf(1 - x, b, a) / b;
     }
 
+    function _cleanFiniteStats(arrA, arrB) {
+      const a = (Array.isArray(arrA) ? arrA : []).map(Number).filter(Number.isFinite);
+      const b = (Array.isArray(arrB) ? arrB : []).map(Number).filter(Number.isFinite);
+      if (a.length < 2 || b.length < 2) return null;
+      const m1 = meanArr(a), m2 = meanArr(b);
+      let maxDev = 0.0;
+      for (const x of a) maxDev = Math.max(maxDev, Math.abs(x - m1));
+      for (const x of b) maxDev = Math.max(maxDev, Math.abs(x - m2));
+      const scale = maxDev > 1e100 ? maxDev : 1.0;
+      const v1 = a.reduce((s, x) => { const d = (x - m1) / scale; return s + d * d; }, 0) / (a.length - 1);
+      const v2 = b.reduce((s, x) => { const d = (x - m2) / scale; return s + d * d; }, 0) / (b.length - 1);
+      const diff = (m2 - m1) / scale;
+      return { n1: a.length, n2: b.length, diff, v1, v2, scale };
+    }
+
     function hedgesG(arrA, arrB) {
-      const n1 = arrA.length, n2 = arrB.length;
-      if (n1 < 2 || n2 < 2) return null;
-      const m1 = meanArr(arrA), m2 = meanArr(arrB);
-      const v1 = arrA.reduce((s,x)=>s+(x-m1)*(x-m1),0) / (n1 - 1);
-      const v2 = arrB.reduce((s,x)=>s+(x-m2)*(x-m2),0) / (n2 - 1);
-      const df = n1 + n2 - 2;
-      const sp = Math.sqrt(Math.max(0, ((n1 - 1) * v1 + (n2 - 1) * v2) / df));
-      if (sp < 1e-12) return Math.abs(m2 - m1) < 1e-9 ? 0.0 : null;
-      return (1.0 - 3.0 / (4.0 * df - 1.0)) * (m2 - m1) / sp;
+      const st = _cleanFiniteStats(arrA, arrB);
+      if (!st) return null;
+      const df = st.n1 + st.n2 - 2;
+      const sp = Math.sqrt(Math.max(0, ((st.n1 - 1) * st.v1 + (st.n2 - 1) * st.v2) / df));
+      if (!Number.isFinite(sp) || sp < 1e-12) return Math.abs(st.diff) < 1e-9 ? 0.0 : null;
+      const g = (1.0 - 3.0 / (4.0 * df - 1.0)) * st.diff / sp;
+      return Number.isFinite(g) ? g : null;
     }
 
     function exactPermPValTwoSided(n1, n2) {
@@ -7278,16 +7329,15 @@
     }
 
     function welchTTestPVal(arrA, arrB) {
-      const n1 = arrA.length, n2 = arrB.length;
-      if (n1 < 2 || n2 < 2) return null;
-      const m1 = meanArr(arrA), m2 = meanArr(arrB);
-      const v1 = arrA.reduce((s,x)=>s+(x-m1)*(x-m1),0) / (n1 - 1);
-      const v2 = arrB.reduce((s,x)=>s+(x-m2)*(x-m2),0) / (n2 - 1);
-      const se2 = v1/n1 + v2/n2;
-      if (se2 < 1e-12) return Math.abs(m1 - m2) < 1e-9 ? 1.0 : exactPermPValTwoSided(n1, n2);
-      const t = (m2 - m1) / Math.sqrt(se2);
-      const df = (se2 * se2) / (((v1/n1)*(v1/n1))/(n1-1) + ((v2/n2)*(v2/n2))/(n2-1));
-      return clamp(regIncBeta(df / (df + t * t), df / 2, 0.5), 0.0, 1.0);
+      const st = _cleanFiniteStats(arrA, arrB);
+      if (!st) return null;
+      const se2 = st.v1 / st.n1 + st.v2 / st.n2;
+      if (!Number.isFinite(se2) || se2 < 1e-12) return Math.abs(st.diff) < 1e-9 ? 1.0 : exactPermPValTwoSided(st.n1, st.n2);
+      const t = st.diff / Math.sqrt(se2);
+      const denom = (((st.v1 / st.n1) * (st.v1 / st.n1)) / (st.n1 - 1) + ((st.v2 / st.n2) * (st.v2 / st.n2)) / (st.n2 - 1));
+      const df = denom > 0 ? (se2 * se2) / denom : (st.n1 + st.n2 - 2);
+      const p = clamp(regIncBeta(df / (df + t * t), df / 2, 0.5), 0.0, 1.0);
+      return Number.isFinite(p) ? p : null;
     }
 
     function isZeroVariancePair(arrA, arrB) {
@@ -7490,7 +7540,7 @@
           }
           const { atoms } = parseStructureText(lines.join("\n"), `${name}.cif`);
           const { ordered, chains } = buildResidues(atoms);
-          const sComp = computeResidueSASA(ordered), sA = computeResidueSASA(chains.A), sB = computeResidueSASA(chains.B);
+          const sPca = computePcaFrameFromResiduesJS(ordered), sComp = computeResidueSASA(ordered, sPca), sA = computeResidueSASA(chains.A, sPca), sB = computeResidueSASA(chains.B, sPca);
           const r2i = new Map(ordered.map((r,i)=>[r.key, i])), tot = ordered.length, nA = chains.A.length;
           const pMat = Array.from({length: tot}, (_, r) => Array.from({length: tot}, (__, c) => r===c ? 0.8 : ((r<nA&&c<nA)||(r>=nA&&c>=nA) ? 1.8 : pae)));
           resOut.push(analyzePairJS(name, "A", "B", chains.A, chains.B, ordered, r2i, "MODE_A_PRED_FULL", { iptm, res_pae_matrix: pMat }, sComp, sA, sB, 298.15, 8.0));

@@ -62,9 +62,10 @@ for (const item of cfg.items) {
   }
 
   const mode = detectConfidenceModeJS(ordered, meta, hasJson, paeMat);
-  const sasaComp = computeResidueSASA(ordered);
+  const complexPca = computePcaFrameFromResiduesJS(ordered);
+  const sasaComp = computeResidueSASA(ordered, complexPca);
   const sasaFree = {};
-  for (const cid of cIds) sasaFree[cid] = computeResidueSASA(chains[cid]);
+  for (const cid of cIds) sasaFree[cid] = computeResidueSASA(chains[cid], complexPca);
   const resToIdx = new Map(ordered.map((r, i) => [r.key, i]));
   const confData = { iptm, chain_pair_iptm: chainPairIptm, res_pae_matrix: paeMat, hasJson };
   const isLigMap = {};
@@ -74,7 +75,7 @@ for (const item of cfg.items) {
   for (let i = 0; i < cIds.length; i++) {
     for (let j = i + 1; j < cIds.length; j++) {
       const ca = cIds[i], cb = cIds[j];
-      const pairSasaComp = computeResidueSASA([...chains[ca], ...chains[cb]]);
+      const pairSasaComp = computeResidueSASA([...chains[ca], ...chains[cb]], complexPca);
       const rec = analyzePairJS(stem, ca, cb, chains[ca], chains[cb], ordered, resToIdx, mode, confData, pairSasaComp, sasaFree[ca], sasaFree[cb], 298.15, 8.0, cIds.length === 2);
       if (rec && (rec.contacts.length > 0 || rec.BSA_A2 > 1.0)) recs.push(rec);
     }
@@ -84,14 +85,14 @@ for (const item of cfg.items) {
     for (const dUnit of duplexUnits) {
       const compIdD = dUnit.join("+");
       const resD = dUnit.flatMap(dc => chains[dc]);
-      const sasaDFree = computeResidueSASA(resD);
+      const sasaDFree = computeResidueSASA(resD, complexPca);
       for (const pc of cIds) {
         if (dUnit.includes(pc)) continue;
         const pType = (chains[pc] && chains[pc].length ? chains[pc][0].entityType : "");
         if (pType === "ION") continue;
         const hasProx = chains[pc].some(ra => resD.some(rb => dist3(ra.centroid, rb.centroid) <= 16.0));
         if (!hasProx) continue;
-        const sasaDComp = computeResidueSASA([...chains[pc], ...resD]);
+        const sasaDComp = computeResidueSASA([...chains[pc], ...resD], complexPca);
         const dRec = analyzePairJS(stem, pc, compIdD, chains[pc], resD, ordered, resToIdx, mode, confData, sasaDComp, sasaFree[pc], sasaDFree, 298.15, 8.0, false);
         if (dRec && (dRec.contacts.length > 0 || dRec.BSA_A2 > 1.0)) recs.push(dRec);
       }
@@ -120,8 +121,8 @@ for (const item of cfg.items) {
       partnerHits.sort((a,b) => b[1] - a[1]);
       const m1 = partnerHits[0][0], m2 = partnerHits[1][0];
       const combRes = [...chains[m1], ...chains[m2]];
-      const sasaFreeComb = computeResidueSASA(combRes);
-      const sasaTernComp = computeResidueSASA([...combRes, ...lcRes]);
+      const sasaFreeComb = computeResidueSASA(combRes, complexPca);
+      const sasaTernComp = computeResidueSASA([...combRes, ...lcRes], complexPca);
       const trec = analyzePairJS(stem, `${m1}+${m2}`, lc, combRes, lcRes, ordered, resToIdx, mode, confData, sasaTernComp, sasaFreeComb, sasaFree[lc], 298.15, 8.0, false);
       if (trec && trec.contacts.length > 0) recs.push(trec);
     }

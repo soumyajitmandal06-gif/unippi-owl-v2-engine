@@ -35,7 +35,7 @@ def test_single_atom_heavy_ion_classified_as_ion():
         p = Path(td) / "cd_ion.pdb"
         p.write_text(pdb)
         recs = v1.process_structure_file(str(p), td)
-        assert not any("CD" in r["chain_pair"] for r in recs), f"Non-catalytic CD ion leaked as ligand: {recs}"
+        assert all(r["modality"] == "PROTEIN-METAL" for r in recs if "CD" in r["chain_pair"]), f"CD ion leaked as ligand: {recs}"
     print("[PASS] Flaw #1: Single-atom heavy ion (CD) classified as ION (zero Python<->JS drift)")
 
 

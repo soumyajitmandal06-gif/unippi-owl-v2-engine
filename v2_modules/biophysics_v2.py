@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-UniPPI-OWL v2.0 — Tier-1 Biophysical Upgrade Modules (v2.0.5 Forensic-Audit Hardened)
+UniPPI-OWL v2.0 — Tier-1 Biophysical Upgrade Modules (v2.1.0 Forensic-Audit Hardened)
 1. Confidence-Calibrated In-Silico Alanine Scanning (exact per-channel energy + weight/PAE flags)
 2. Multi-Seed AF3 Ensemble Contact-Jaccard Stability (model_0..model_4)
 3. Molecular Glue Ternary Bridge Cooperativity Audit (dG_ternary - dG_binary)
@@ -9,6 +9,7 @@ UniPPI-OWL v2.0 — Tier-1 Biophysical Upgrade Modules (v2.0.5 Forensic-Audit Ha
 """
 from __future__ import annotations
 import math
+import numbers
 import re
 from collections import Counter
 from typing import Dict, List, Tuple, Any
@@ -38,17 +39,27 @@ MUTABLE_AA = {
     "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "HIS", "ILE", "LEU", "LYS",
     "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL"
 }
+HOTSPOT_CANONICAL_AA = {
+    "MSE": "MET", "HID": "HIS", "HIE": "HIS", "HIP": "HIS",
+    "SEP": "SER", "TPO": "THR", "PTR": "TYR",
+    "CSO": "CYS", "CME": "CYS", "CSD": "CYS", "OCS": "CYS", "CAS": "CYS", "CSS": "CYS", "SEC": "CYS",
+    "MLY": "LYS", "M3L": "LYS", "ALY": "LYS", "KCX": "LYS", "LLP": "LYS", "PYL": "LYS",
+    "HYP": "PRO", "TYS": "TYR", "PCA": "GLU", "CGU": "GLU", "FME": "MET", "M3R": "ARG", "SNN": "ASN",
+    "DAR": "ARG", "DAS": "ASP", "DCY": "CYS", "DGL": "GLU", "DGN": "GLN", "DHI": "HIS",
+    "DIL": "ILE", "DLE": "LEU", "DLY": "LYS", "MED": "MET", "DPN": "PHE", "DPR": "PRO",
+    "DSN": "SER", "DTH": "THR", "DTR": "TRP", "DTY": "TYR", "DVA": "VAL",
+}
 
 
 def _contact_energy_kcal(c: Dict[str, Any]) -> Tuple[float, List[str]]:
     """Compute exact per-contact energy from UniPPI numeric channel counts."""
-    sb = float(c.get("sb", 0) or 0)
-    hb = float(c.get("hb", 0) or 0)
-    pi = float(c.get("pi", 0) or 0)
-    catpi = float(c.get("catpi") if c.get("catpi") is not None else (c.get("cat_pi") or 0))
-    hp = float(c.get("hp", 0) or 0)
-    xb = float(c.get("xb") if c.get("xb") is not None else (c.get("x_bond") or 0))
-    mcoord = float(c.get("mcoord") if c.get("mcoord") is not None else (c.get("metal_coord") or 0))
+    sb = max(0.0, _safe_float(c.get("sb"), 0.0))
+    hb = max(0.0, _safe_float(c.get("hb"), 0.0))
+    pi = max(0.0, _safe_float(c.get("pi"), 0.0))
+    catpi = max(0.0, _safe_float(c.get("catpi") if c.get("catpi") is not None else c.get("cat_pi"), 0.0))
+    hp = max(0.0, _safe_float(c.get("hp"), 0.0))
+    xb = max(0.0, _safe_float(c.get("xb") if c.get("xb") is not None else c.get("x_bond"), 0.0))
+    mcoord = max(0.0, _safe_float(c.get("mcoord") if c.get("mcoord") is not None else c.get("metal_coord"), 0.0))
     e = 1.60 * sb + 0.75 * hb + 1.10 * pi + 1.25 * catpi + 0.45 * hp + 0.85 * xb + 2.10 * mcoord
     tags = []
     if sb: tags.append("SB")
@@ -88,7 +99,8 @@ def compute_alanine_hotspots(pair_record: Dict[str, Any], top_n: int = 15) -> Li
             m_rn = re.match(r"^([A-Za-z]+)(-?\d+.*)$", rn_part.strip())
             resname = m_rn.group(1).upper() if m_rn else rn_part.strip().upper()
             resnum = m_rn.group(2) if m_rn else ""
-            if resname not in MUTABLE_AA:
+            canon_rn = HOTSPOT_CANONICAL_AA.get(resname, resname)
+            if canon_rn not in MUTABLE_AA:
                 continue
             rkey = f"{chain}:{resname}{resnum}"
             if rkey not in res_map:
@@ -132,13 +144,32 @@ def compute_alanine_hotspots(pair_record: Dict[str, Any], top_n: int = 15) -> Li
     return results[:top_n]
 
 
-def compute_ensemble_jaccard(model_records: List[Dict[str, Any]], chain_pair: str) -> Dict[str, Any]:
+def extract_ensemble_family(complex_id: str) -> str:
+    """Normalize AF3/Boltz/Chai seed/model/rank suffixes to group only true ensemble replicates together."""
+    s = str(complex_id or "").strip()
+    if not s:
+        return "default"
+    s = re.sub(r"(?:[_\-.]?(?:model|sample|seed|rank|pred|frame)[_\-.]?\d+)+$", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"[_\-.]+\d+$", "", s)
+    return s or str(complex_id or "default")
+
+
+def compute_ensemble_jaccard(
+    model_records: List[Dict[str, Any]],
+    chain_pair: str,
+    ensemble_family: str | None = None,
+) -> Dict[str, Any]:
     seed_sets: List[Tuple[str, set]] = []
     uis_vals, dg_vals = [], []
+    families_seen = set()
     for rec in model_records:
         if rec.get("chain_pair") != chain_pair:
             continue
         model_id = str(rec.get("complex_id") or f"seed_{len(seed_sets)}")
+        fam = extract_ensemble_family(model_id)
+        if ensemble_family is not None and fam != ensemble_family:
+            continue
+        families_seen.add(fam)
         contacts = rec.get("contacts") or []
         cset = {f"{c.get('res_a') or c.get('resA')}-{c.get('res_b') or c.get('resB')}" for c in contacts if (c.get("res_a") or c.get("resA"))}
         seed_sets.append((model_id, cset))
@@ -152,6 +183,11 @@ def compute_ensemble_jaccard(model_records: List[Dict[str, Any]], chain_pair: st
                 except (TypeError, ValueError):
                     pass
     n = len(seed_sets)
+    if ensemble_family is None and len(families_seen) > 1:
+        return {"chain_pair": chain_pair, "n_models": n, "mean_jaccard": None, "min_jaccard": None,
+                "core_conserved_contacts": 0, "stability_tier": "MULTI_COMPLEX_BATCH",
+                "uis_mean": round(sum(uis_vals) / len(uis_vals), 4) if uis_vals else None,
+                "dg_mean": round(sum(dg_vals) / len(dg_vals), 2) if dg_vals else None}
     if n < 2:
         return {"chain_pair": chain_pair, "n_models": n, "mean_jaccard": None, "min_jaccard": None,
                 "core_conserved_contacts": len(seed_sets[0][1]) if n == 1 else 0, "stability_tier": "SINGLE_MODEL",
@@ -174,9 +210,8 @@ def compute_ensemble_jaccard(model_records: List[Dict[str, Any]], chain_pair: st
 
 
 def audit_ternary_glue_cooperativity(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Compare joint ternary pocket dG(P1+P2-Lig) against strongest single-chain binary affinity min(dG(P1-Lig), dG(P2-Lig))."""
+    """Compare joint ternary/quaternary pocket dG(P1+P2[+...]-Lig) strictly against same-complex binary affinities min(dG(Pi-Lig))."""
     by_model_pair = {(r.get("complex_id"), r.get("chain_pair")): r for r in records}
-    by_pair_fallback = {r.get("chain_pair"): r for r in records}
     audits = []
     for r in records:
         cp = str(r.get("chain_pair") or "")
@@ -185,31 +220,33 @@ def audit_ternary_glue_cooperativity(records: List[Dict[str, Any]]) -> List[Dict
             continue
         if mod and mod != "TERNARY-GLUE" and not ("GLUE" in mod or "TERNARY" in mod):
             continue
-        left, lig = cp.split("-", 1)
-        parts = left.split("+")
-        if len(parts) != 2:
+        left, lig = cp.rsplit("-", 1)
+        parts = [p for p in left.split("+") if p]
+        if len(parts) < 2:
             continue
-        p1, p2 = parts
         cid = r.get("complex_id")
-        bin_a = (by_model_pair.get((cid, f"{p1}-{lig}")) or by_model_pair.get((cid, f"{lig}-{p1}"))
-                 or by_pair_fallback.get(f"{p1}-{lig}") or by_pair_fallback.get(f"{lig}-{p1}"))
-        bin_b = (by_model_pair.get((cid, f"{p2}-{lig}")) or by_model_pair.get((cid, f"{lig}-{p2}"))
-                 or by_pair_fallback.get(f"{p2}-{lig}") or by_pair_fallback.get(f"{lig}-{p2}"))
-        dg_tern = _safe_float(r.get("dG_uni_kcal"), 0.0)
-        dg_a = _safe_float(bin_a.get("dG_uni_kcal"), 0.0) if bin_a else None
-        dg_b = _safe_float(bin_b.get("dG_uni_kcal"), 0.0) if bin_b else None
-        cand = [x for x in (dg_a, dg_b) if x is not None]
+        partner_bins = [
+            by_model_pair.get((cid, f"{p}-{lig}")) or by_model_pair.get((cid, f"{lig}-{p}"))
+            for p in parts
+        ]
+        partner_dgs = [_safe_opt_float(b.get("dG_uni_kcal")) if b else None for b in partner_bins]
+        cand = [x for x in partner_dgs if x is not None]
         if not cand:
             continue
+        dg_tern = _safe_float(r.get("dG_uni_kcal"), 0.0)
         best_bin_lig = min(cand)
         gain = round(dg_tern - best_bin_lig, 2)
         hb_glue = int(_safe_float(r.get("h_bonds"), 0.0))
-        pair_a_lbl = bin_a.get("chain_pair") if bin_a and bin_a.get("chain_pair") else f"{p1}-{lig}"
-        pair_b_lbl = bin_b.get("chain_pair") if bin_b and bin_b.get("chain_pair") else f"{p2}-{lig}"
+        partner_pair_lbls = [
+            (b.get("chain_pair") if b and b.get("chain_pair") else f"{p}-{lig}")
+            for p, b in zip(parts, partner_bins)
+        ]
+        dg_a = partner_dgs[0]
+        dg_b = partner_dgs[1] if len(partner_dgs) > 1 else None
         audits.append({
             "complex_id": cid,
             "ternary_pair": cp,
-            "binary_partner_pairs": [pair_a_lbl, pair_b_lbl],
+            "binary_partner_pairs": partner_pair_lbls,
             "dG_ternary_kcal": round(dg_tern, 2),
             "dG_binary_partner_a_kcal": round(dg_a, 2) if dg_a is not None else None,
             "dG_binary_partner_b_kcal": round(dg_b, 2) if dg_b is not None else None,
@@ -235,9 +272,15 @@ def score_oligomeric_rna_avidity(records: List[Dict[str, Any]]) -> List[Dict[str
         cp = str(r.get("chain_pair") or "")
         if "-" not in cp or "+" in cp:
             continue
-        cA, cB = cp.split("-", 1)
         uA = str(r.get("unit_a") or r.get("unitA") or "").lower()
         uB = str(r.get("unit_b") or r.get("unitB") or "").lower()
+        # Use explicit chain_a/chain_b if present; otherwise split from right when RNA is partner B (handles hyphenated protein IDs like A-1-R)
+        if r.get("chain_a") and r.get("chain_b"):
+            cA, cB = str(r["chain_a"]), str(r["chain_b"])
+        elif uB == "nt" and uA != "nt":
+            cA, cB = cp.rsplit("-", 1)
+        else:
+            cA, cB = cp.split("-", 1)
         if uA == "nt" and uB != "nt":
             rna_c, prot_c = cA, cB
         elif uB == "nt" and uA != "nt":
@@ -309,7 +352,14 @@ def compute_ipsae_from_pae_matrix(pae_mat, idx_a: List[int], idx_b: List[int], p
     n_pae = len(pae_mat)
     if n_pae == 0:
         return None
-    if any((not isinstance(i, int)) or i < 0 or i >= n_pae for i in idx_a) or any((not isinstance(j, int)) or j < 0 or j >= n_pae for j in idx_b):
+    def _is_valid_idx(x) -> bool:
+        return (not isinstance(x, bool)) and isinstance(x, numbers.Integral)
+
+    norm_a = [int(i) for i in idx_a if _is_valid_idx(i)]
+    norm_b = [int(j) for j in idx_b if _is_valid_idx(j)]
+    if len(norm_a) != len(idx_a) or len(norm_b) != len(idx_b):
+        raise ValueError("PAE indices must be non-boolean integers")
+    if any(i < 0 or i >= n_pae for i in norm_a) or any(j < 0 or j >= n_pae for j in norm_b):
         raise ValueError(f"PAE index out of bounds for {n_pae}x{n_pae} matrix")
 
     def _directed(src, dst):
@@ -317,7 +367,7 @@ def compute_ipsae_from_pae_matrix(pae_mat, idx_a: List[int], idx_b: List[int], p
         any_valid_pae = False
         for i in src:
             row = pae_mat[i]
-            if not isinstance(row, (list, tuple)):
+            if row is None or isinstance(row, (str, bytes)) or not hasattr(row, "__len__") or not hasattr(row, "__getitem__"):
                 continue
             vals = []
             for j in dst:
@@ -338,8 +388,8 @@ def compute_ipsae_from_pae_matrix(pae_mat, idx_a: List[int], idx_b: List[int], p
                 best = sc
         return best, any_valid_pae
 
-    b1, ok1 = _directed(idx_a, idx_b)
-    b2, ok2 = _directed(idx_b, idx_a)
+    b1, ok1 = _directed(norm_a, norm_b)
+    b2, ok2 = _directed(norm_b, norm_a)
     if not (ok1 or ok2):
         return None
     return round(max(b1, b2), 4)
@@ -360,6 +410,9 @@ def compute_quad_signal_verdict(
     ip_ok = (ip_v is None) or (ip_v >= 0.45)
     pd2_ok = (pd2_v is None) or (pd2_v >= 0.23)
     jac_ok = (jac_v is None) or (jac_v >= 0.45)
+    has_aux_signal = (ip_v is not None) or (pd2_v is not None) or (jac_v is not None)
+    if uis_val >= 0.45 and not has_aux_signal:
+        return "UIS_ONLY_PASS"
     if uis_val >= 0.45 and ip_ok and pd2_ok and jac_ok:
         return "HIGH_CONF_CONSENSUS"
     if uis_val >= 0.45 and (not ip_ok or not pd2_ok or not jac_ok):
