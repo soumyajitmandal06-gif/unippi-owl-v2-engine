@@ -3435,7 +3435,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.8): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.9): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")

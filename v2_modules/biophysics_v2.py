@@ -76,9 +76,13 @@ def _contact_energy_kcal(c: Dict[str, Any]) -> Tuple[float, List[str]]:
 
 def compute_alanine_hotspots(pair_record: Dict[str, Any], top_n: int = 15) -> List[Dict[str, Any]]:
     contacts = pair_record.get("contacts") or pair_record.get("contact_list") or []
+    if not isinstance(contacts, (list, tuple)):
+        contacts = []
     res_map: Dict[str, Dict[str, Any]] = {}
 
     for c in contacts:
+        if not isinstance(c, dict):
+            continue
         base_e, tags = _contact_energy_kcal(c)
         raw_w = c.get("weight")
         if raw_w is None:

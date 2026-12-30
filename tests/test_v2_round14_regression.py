@@ -149,16 +149,18 @@ def test_python_fixes():
 
 
 def test_version_sync():
-    # #7 Version sync to 2.1.8
+    # #7 Version sync across pyproject.toml, core, CLI, and SPA
     toml_txt = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     core_txt = (ROOT / "unippi_v1_core.py").read_text(encoding="utf-8")
     cli_txt = (ROOT / "unippi_v2_cli.py").read_text(encoding="utf-8")
     html_txt = (ROOT / "index.html").read_text(encoding="utf-8")
-    assert 'version = "2.1.8"' in toml_txt, "pyproject.toml not at 2.1.8"
-    assert "UniPPI-v2.1.8" in core_txt, "unippi_v1_core.py not at 2.1.8"
-    assert 'MODEL_VERSION_V2 = "UniPPI-v2.1.8"' in cli_txt, "unippi_v2_cli.py not at 2.1.8"
-    assert '<meta name="unippi-owl-build" content="2.1.8" />' in html_txt, "index.html not at 2.1.8"
-    print("[PASS] #7 (LOW): Version 2.1.8 synced across pyproject.toml, unippi_v1_core.py, unippi_v2_cli.py, and index.html")
+    m_toml = re.search(r'version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', toml_txt)
+    m_cli = re.search(r'MODEL_VERSION_V2\s*=\s*"UniPPI-v([0-9]+\.[0-9]+\.[0-9]+)"', cli_txt)
+    m_html = re.search(r'<meta name="unippi-owl-build" content="([0-9]+\.[0-9]+\.[0-9]+)" />', html_txt)
+    assert m_toml and m_cli and m_html, "Missing version strings"
+    ver = m_toml.group(1)
+    assert m_cli.group(1) == ver and m_html.group(1) == ver and f"UniPPI-v{ver}" in core_txt, f"Version mismatch: toml={ver} cli={m_cli.group(1)} html={m_html.group(1)}"
+    print(f"[PASS] #7 (LOW): Version {ver} synced across pyproject.toml, unippi_v1_core.py, unippi_v2_cli.py, and index.html")
 
 
 if __name__ == "__main__":
