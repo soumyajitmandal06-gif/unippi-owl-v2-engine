@@ -171,7 +171,13 @@ def compute_ensemble_jaccard(
             continue
         families_seen.add(fam)
         contacts = rec.get("contacts") or []
-        cset = {f"{c.get('res_a') or c.get('resA')}-{c.get('res_b') or c.get('resB')}" for c in contacts if (c.get("res_a") or c.get("resA"))}
+        if not isinstance(contacts, (list, tuple)):
+            contacts = []
+        cset = {
+            f"{c.get('res_a') or c.get('resA')}-{c.get('res_b') or c.get('resB')}"
+            for c in contacts
+            if isinstance(c, dict) and (c.get("res_a") or c.get("resA"))
+        }
         seed_sets.append((model_id, cset))
         for _k, _dst in (("UIS", uis_vals), ("dG_uni_kcal", dg_vals)):
             _v = rec.get(_k)

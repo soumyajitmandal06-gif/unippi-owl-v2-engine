@@ -3279,33 +3279,47 @@ def _hedges_g_py(a: List[float], b: List[float]) -> Optional[float]:
     return j_corr * (m2 - m1) / sp
 
 def run_cli_ensemble_diff(recs_a: List[Dict], recs_b: List[Dict], out_dir: str, temp_k: float) -> None:
+    def _safe_float(v):
+        if v is None:
+            return None
+        try:
+            fv = float(v)
+            return fv if math.isfinite(fv) else None
+        except (TypeError, ValueError):
+            return None
+
     def _top_per_model(recs):
         by_m: Dict[str, Dict] = {}
         for r in recs:
             cid = r["complex_id"]
-            if cid not in by_m or r["UIS"] > by_m[cid]["UIS"]:
+            r_uis = _safe_float(r.get("UIS"))
+            prev_uis = _safe_float(by_m[cid].get("UIS")) if cid in by_m else None
+            if cid not in by_m or (r_uis is not None and (prev_uis is None or r_uis > prev_uis)):
                 by_m[cid] = r
         return list(by_m.values())
     sub_a, sub_b = _top_per_model(recs_a), _top_per_model(recs_b)
     if not sub_a or not sub_b:
         print("[DIFF] Insufficient records to compare Condition A vs Condition B.")
         return
-    dg_a = [r["dG_uni_kcal"] for r in sub_a]
-    dg_b = [r["dG_uni_kcal"] for r in sub_b]
-    uis_a = [r["UIS"] for r in sub_a]
-    uis_b = [r["UIS"] for r in sub_b]
-    ddg = (sum(dg_b) / len(dg_b)) - (sum(dg_a) / len(dg_a))
-    duis = (sum(uis_b) / len(uis_b)) - (sum(uis_a) / len(uis_a))
-    kd_fold = math.exp(ddg / (R_GAS_KCAL * temp_k))
-    p_dg = _welch_t_pval_py(dg_a, dg_b)
-    p_uis = _welch_t_pval_py(uis_a, uis_b)
-    g_dg = _hedges_g_py(dg_a, dg_b)
-    g_uis = _hedges_g_py(uis_a, uis_b)
+    dg_a = [v for v in (_safe_float(r.get("dG_uni_kcal")) for r in sub_a) if v is not None]
+    dg_b = [v for v in (_safe_float(r.get("dG_uni_kcal")) for r in sub_b) if v is not None]
+    uis_a = [v for v in (_safe_float(r.get("UIS")) for r in sub_a) if v is not None]
+    uis_b = [v for v in (_safe_float(r.get("UIS")) for r in sub_b) if v is not None]
+    ddg = ((sum(dg_b) / len(dg_b)) - (sum(dg_a) / len(dg_a))) if (dg_a and dg_b) else None
+    duis = ((sum(uis_b) / len(uis_b)) - (sum(uis_a) / len(uis_a))) if (uis_a and uis_b) else None
+    kd_fold = math.exp(ddg / (R_GAS_KCAL * temp_k)) if ddg is not None else None
+    p_dg = _welch_t_pval_py(dg_a, dg_b) if (dg_a and dg_b) else None
+    p_uis = _welch_t_pval_py(uis_a, uis_b) if (uis_a and uis_b) else None
+    g_dg = _hedges_g_py(dg_a, dg_b) if (dg_a and dg_b) else None
+    g_uis = _hedges_g_py(uis_a, uis_b) if (uis_a and uis_b) else None
     print(f"\n{'='*96}")
     print(f"[ENSEMBLE DIFF: Condition A (N={len(sub_a)}) vs Condition B (N={len(sub_b)})]")
     _fmt_g = lambda g: "N/A" if g is None else (f"{g:+.2f}" if math.isfinite(g) else ("N/A (0 SD)" if g > 0 else "N/A (0 SD)"))
-    print(f"  dUIS = {duis:+.3f} | Hedges' g = {_fmt_g(g_uis)} | Welch p = {f'{p_uis:.4g}' if p_uis is not None else 'N/A'}")
-    print(f"  ddG  = {ddg:+.2f} kcal/mol | Kd Fold-Change = {kd_fold:.2g}x | Hedges' g = {_fmt_g(g_dg)} | Welch p = {f'{p_dg:.4g}' if p_dg is not None else 'N/A'}")
+    _duis_s = f"{duis:+.3f}" if duis is not None else "N/A"
+    _ddg_s = f"{ddg:+.2f} kcal/mol" if ddg is not None else "N/A"
+    _kd_s = f"{kd_fold:.2g}x" if kd_fold is not None else "N/A"
+    print(f"  dUIS = {_duis_s} | Hedges' g = {_fmt_g(g_uis)} | Welch p = {f'{p_uis:.4g}' if p_uis is not None else 'N/A'}")
+    print(f"  ddG  = {_ddg_s} | Kd Fold-Change = {_kd_s} | Hedges' g = {_fmt_g(g_dg)} | Welch p = {f'{p_dg:.4g}' if p_dg is not None else 'N/A'}")
     print("  [Statistical Note] Multi-seed ensembles are recommended for formal inferential p-values; single-seed diffusion samples measure sampling consistency.")
 
     def _norm_res(tok: str) -> str:
@@ -3421,7 +3435,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.7): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.8): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")

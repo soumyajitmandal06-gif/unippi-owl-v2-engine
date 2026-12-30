@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="unippi-owl-build" content="2.1.7" />
+  <meta name="unippi-owl-build" content="2.1.8" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
@@ -6415,7 +6415,7 @@
     }
 
     function analyzeProteinSeqStats(seq) {
-      seq = String(seq || "").toUpperCase().replace(/[^ACDEFGHIKLMNPQRSTVWY]/g, "");
+      seq = String(seq || "").split(/\r?\n/).filter(l => !l.trim().startsWith(">")).join("").toUpperCase().replace(/[^ACDEFGHIKLMNPQRSTVWY]/g, "");
       const n = seq.length;
       if (!n) return null;
       const cnt = {};
@@ -6440,7 +6440,7 @@
     }
 
     function analyzeNucleicSeqStats(seq, kind) {
-      seq = String(seq || "").toUpperCase().replace(/[^ACGTU]/g, "");
+      seq = String(seq || "").split(/\r?\n/).filter(l => !l.trim().startsWith(">")).join("").toUpperCase().replace(/[^ACGTU]/g, "");
       const n = seq.length;
       if (!n) return null;
       const gc = 100.0 * Array.from(seq).filter(c => c === "G" || c === "C").length / n;
@@ -6764,26 +6764,125 @@
       const stdVal = { C:4, N:3, O:2, S:2, P:3, B:3, F:1, CL:1, BR:1, I:1 };
       atoms.forEach((a, u) => {
         const bSum = adj[u].reduce((s, e) => s + e.ord, 0);
-        if (a.explH !== null) a.hCount = a.explH;
-        else if (a.arom) a.hCount = a.el === "C" ? Math.max(0, Math.round(4 - bSum)) : 0;
-        else a.hCount = Math.max(0, (stdVal[a.el] || 0) - Math.round(bSum));
+        const bondedH = adj[u].filter(e => atoms[e.to].el === "H").length;
+        if (a.explH !== null) a.hCount = a.explH + bondedH;
+        else if (a.arom) a.hCount = (a.el === "C" ? Math.max(0, Math.round(4 - bSum)) : 0) + bondedH;
+        else a.hCount = Math.max(0, (stdVal[a.el] || 0) - Math.round(bSum)) + bondedH;
       });
-      const ringKeys = new Set(), rings = [];
-      for (let start = 0; start < atoms.length; start++) {
-        const st = [[start, [start]]];
-        while (st.length) {
-          const [cur, path] = st.pop();
-          if (path.length > 6) continue;
-          for (const e of adj[cur]) {
-            const nxt = e.to;
-            if (nxt === start && (path.length === 5 || path.length === 6)) {
-              const sorted = path.slice().sort((a,b)=>a-b);
-              const rk = sorted.join(",");
-              if (!ringKeys.has(rk)) { ringKeys.add(rk); rings.push(path.slice()); }
-            } else if (nxt > start && !path.includes(nxt) && path.length < 6) {
-              st.push([nxt, [...path, nxt]]);
+      // Strip explicit hydrogen nodes ([H], [2H], etc.) so heavy-atom counts, rings, and pharmacophores stay pure
+      const heavyMap = new Map();
+      const heavyAtoms = [], heavyAdj = [];
+      atoms.forEach((a, u) => {
+        if (a.el === "H") return;
+        const ni = heavyAtoms.length;
+        heavyMap.set(u, ni);
+        heavyAtoms.push({ ...a, id: ni });
+        heavyAdj.push([]);
+      });
+      atoms.forEach((a, u) => {
+        if (!heavyMap.has(u)) return;
+        const nu = heavyMap.get(u);
+        for (const e of adj[u]) {
+          if (!heavyMap.has(e.to)) continue;
+          const nv = heavyMap.get(e.to);
+          if (!heavyAdj[nu].some(x => x.to === nv)) heavyAdj[nu].push({ to: nv, ord: e.ord });
+        }
+      });
+      atoms.length = 0; heavyAtoms.forEach(a => atoms.push(a));
+      adj.length = 0; heavyAdj.forEach(l => adj.push(l));
+
+      // Compute exact cyclomatic rank (SSSR size) = E - V + C on heavy-atom graph
+      const edgeIdxMap = new Map(), edgeList = [];
+      for (let u = 0; u < atoms.length; u++) {
+        for (const e of adj[u]) {
+          if (u < e.to) {
+            const ek = `${u}:${e.to}`;
+            edgeIdxMap.set(ek, edgeList.length);
+            edgeList.push([u, e.to]);
+          }
+        }
+      }
+      const visComp = new Uint8Array(atoms.length);
+      let nComp = 0;
+      for (let u = 0; u < atoms.length; u++) {
+        if (visComp[u]) continue;
+        nComp++;
+        const q = [u]; visComp[u] = 1;
+        for (let qi = 0; qi < q.length; qi++) {
+          for (const e of adj[q[qi]]) {
+            if (!visComp[e.to]) { visComp[e.to] = 1; q.push(e.to); }
+          }
+        }
+      }
+      const sssrTarget = Math.max(0, edgeList.length - atoms.length + nComp);
+      const ringKeys = new Set(), candRings = [];
+      if (sssrTarget > 0) {
+        // 1. Collect all 5- and 6-membered rings (important for fused aromatic systems)
+        for (let start = 0; start < atoms.length; start++) {
+          const st = [[start, [start]]];
+          while (st.length) {
+            const [cur, path] = st.pop();
+            if (path.length > 6) continue;
+            for (const e of adj[cur]) {
+              const nxt = e.to;
+              if (nxt === start && (path.length === 5 || path.length === 6)) {
+                const rk = path.slice().sort((a,b)=>a-b).join(",");
+                if (!ringKeys.has(rk)) { ringKeys.add(rk); candRings.push(path.slice()); }
+              } else if (nxt > start && !path.includes(nxt) && path.length < 6) {
+                st.push([nxt, [...path, nxt]]);
+              }
             }
           }
+        }
+        // 2. Collect shortest cycle per edge via BFS (captures 3/4-membered rings & >8-membered macrocycles)
+        for (const [eu, ev] of edgeList) {
+          const prevNode = new Int32Array(atoms.length).fill(-1);
+          const q = [eu]; prevNode[eu] = eu;
+          let found = false;
+          for (let qi = 0; qi < q.length && !found; qi++) {
+            const cur = q[qi];
+            for (const e of adj[cur]) {
+              const nxt = e.to;
+              if ((cur === eu && nxt === ev) || (cur === ev && nxt === eu)) continue;
+              if (prevNode[nxt] === -1) {
+                prevNode[nxt] = cur;
+                if (nxt === ev) { found = true; break; }
+                q.push(nxt);
+              }
+            }
+          }
+          if (found) {
+            const path = [];
+            let cur = ev;
+            while (cur !== eu) { path.push(cur); cur = prevNode[cur]; }
+            path.push(eu);
+            const rk = path.slice().sort((a,b)=>a-b).join(",");
+            if (!ringKeys.has(rk)) { ringKeys.add(rk); candRings.push(path); }
+          }
+        }
+      }
+      // 3. Select exact linearly independent SSSR basis over GF(2) (prevents bridged-cage overcounting like adamantane)
+      candRings.sort((a, b) => a.length - b.length);
+      const basis = new Map(), rings = [];
+      for (const cyc of candRings) {
+        if (rings.length >= sssrTarget) break;
+        let mask = 0n;
+        for (let k = 0; k < cyc.length; k++) {
+          const u = cyc[k], v = cyc[(k + 1) % cyc.length];
+          const ek = u < v ? `${u}:${v}` : `${v}:${u}`;
+          const ei = edgeIdxMap.get(ek);
+          if (ei !== undefined) mask ^= (1n << BigInt(ei));
+        }
+        let m = mask;
+        while (m !== 0n) {
+          const lsb = m & -m;
+          const b = basis.get(lsb);
+          if (b === undefined) {
+            basis.set(lsb, m);
+            rings.push(cyc);
+            break;
+          }
+          m ^= b;
         }
       }
       for (const r of rings) {
