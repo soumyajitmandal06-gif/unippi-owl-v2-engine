@@ -8,6 +8,7 @@ import re
 import os
 import sys
 import json
+import csv
 import math
 import glob
 import shlex
@@ -3355,7 +3356,13 @@ def run_cli_ensemble_diff(recs_a: List[Dict], recs_b: List[Dict], out_dir: str, 
         return m
     ma, mb = _agg(sub_a), _agg(sub_b)
     lost, gained = [], []
-    diff_rows = ["status,contact_pair,occ_A_pct,occ_B_pct,mean_dist_A_A,mean_dist_B_A"]
+    def _csv_safe(v):
+        s = "" if v is None else str(v)
+        if s and (s[0] in ("=", "+", "@", "\t", "\r") or (s[0] == "-" and not re.fullmatch(r"-\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", s))):
+            return "'" + s
+        return s
+
+    diff_rows = [["status", "contact_pair", "occ_A_pct", "occ_B_pct", "mean_dist_A_A", "mean_dist_B_A"]]
     for k in sorted(set(ma.keys()) | set(mb.keys())):
         ra_m, rb_m = ma.get(k), mb.get(k)
         oa = (len(ra_m["dists"]) / len(sub_a)) if ra_m else 0.0
@@ -3365,20 +3372,20 @@ def run_cli_ensemble_diff(recs_a: List[Dict], recs_b: List[Dict], out_dir: str, 
         db = f"{sum(rb_m['dists'])/len(rb_m['dists']):.2f}" if rb_m else ""
         if oa >= 0.6 and ob < 0.4:
             lost.append(lbl)
-            diff_rows.append(f'LOST,"{lbl}",{round(oa*100)},{round(ob*100)},{da},{db}')
+            diff_rows.append(["LOST", _csv_safe(lbl), round(oa * 100), round(ob * 100), da, db])
         elif oa < 0.4 and ob >= 0.6:
             gained.append(lbl)
-            diff_rows.append(f'GAINED,"{lbl}",{round(oa*100)},{round(ob*100)},{da},{db}')
+            diff_rows.append(["GAINED", _csv_safe(lbl), round(oa * 100), round(ob * 100), da, db])
         elif oa >= 0.4 or ob >= 0.4:
-            diff_rows.append(f'PERSISTENT,"{lbl}",{round(oa*100)},{round(ob*100)},{da},{db}')
+            diff_rows.append(["PERSISTENT", _csv_safe(lbl), round(oa * 100), round(ob * 100), da, db])
     print(f"  Contact Rewiring: {len(lost)} LOST | {len(gained)} GAINED")
     if lost:
         print("    Top LOST  :", ", ".join(lost[:6]))
     if gained:
         print("    Top GAINED:", ", ".join(gained[:6]))
     diff_csv = os.path.join(out_dir, "diff_contact_rewiring.csv")
-    with open(diff_csv, "w", encoding="utf-8") as _df:
-        _df.write("\n".join(diff_rows) + "\n")
+    with open(diff_csv, "w", newline="", encoding="utf-8") as _df:
+        csv.writer(_df).writerows(diff_rows)
     print(f"  Saved Diff CSV: {diff_csv}")
     print(f"{'='*96}")
 
@@ -3447,7 +3454,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.10): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.11): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")

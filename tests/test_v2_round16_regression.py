@@ -143,9 +143,11 @@ def test_round16_all():
     assert len(wl) == 1 and "<img" not in wl[0] and "&lt;img" in wl[0], wl
     print("[PASS] #5 (LOW): Tab 1 applyDomainSplitJS escapes HTML/XSS in warnLog via escHtml")
 
-    # Version 2.1.10 sync
-    assert 'version = "2.1.10"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert '<meta name="unippi-owl-build" content="2.1.10" />' in (ROOT / "index.html").read_text(encoding="utf-8")
+    # Version sync check (forward-compatible)
+    import re as _re
+    m_t = _re.search(r'version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    m_h = _re.search(r'<meta name="unippi-owl-build" content="([0-9]+\.[0-9]+\.[0-9]+)" />', (ROOT / "index.html").read_text(encoding="utf-8"))
+    assert m_t and m_h and m_t.group(1) == m_h.group(1)
     print("\n=== ALL ROUND 16 (v2.1.10) FORENSIC REGRESSION CHECKS PASSED ===")
 
 

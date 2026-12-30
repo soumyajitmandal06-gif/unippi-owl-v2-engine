@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="unippi-owl-build" content="2.1.10" />
+  <meta name="unippi-owl-build" content="2.1.11" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
@@ -4536,7 +4536,7 @@
       tr.innerHTML = `
         <td>${rankLabel}</td>
         <td><strong>${escapeHtml(r.complex_id)}</strong></td>
-        <td>${r.chain_pair} (${fLenA} ${uA} + ${fLenB} ${uB})</td>
+        <td>${escHtml(r.chain_pair)} (${fLenA} ${uA} + ${fLenB} ${uB})</td>
         <td><span class="badge-call" style="background:var(--bg-subtle);color:var(--primary);border:1px solid var(--border-strong);">${r.modality}</span>${extraTag}</td>
         <td>${lociStr} (${nConf} pair${nConf === 1 ? "" : "s"})</td>
         <td>${modeShort}</td>
@@ -4624,7 +4624,7 @@
           tr.innerHTML = `
             <td>C#${gIdx + 1}</td>
             <td><strong>Consensus (${grp.length} models)</strong><div style="font-size:11px;color:var(--text-muted);">Best: ${escapeHtml(r0.complex_id)}</div></td>
-            <td>${r0.chain_pair} (${r0.fullLenA || r0.lenA || 0} ${r0.unitA || "aa"} + ${r0.fullLenB || r0.lenB || 0} ${r0.unitB || "aa"})</td>
+            <td>${escHtml(r0.chain_pair)} (${r0.fullLenA || r0.lenA || 0} ${r0.unitA || "aa"} + ${r0.fullLenB || r0.lenB || 0} ${r0.unitB || "aa"})</td>
             <td><span class="badge-call" style="background:var(--bg-subtle);color:var(--primary);border:1px solid var(--border-strong);">${r0.modality}</span></td>
             <td>${nPass}/${grp.length} models &ge; 0.50</td>
             <td>${r0.mode.replace("MODE_", "")}</td>
@@ -5107,7 +5107,7 @@
         <div class="descriptor"><span>${isNucUI ? "1. RNA/DNA Specificity Index (SSI)" : (isLigUI ? "1. Ligand Burial &amp; Pocket Quality" : (isMetUI ? "1. Metal Coordination (In / Outer-H2O)" : "1. Apolar Burial Fraction (f<sub>apolar</sub>)"))}</span><strong>${isNucUI ? `${(r.rna_specificity_idx||0).toFixed(2)} (π:${r.pi_stacking||0}, Cat-π:${r.cation_pi||0})` : (isLigUI ? `${(r.lig_burial_pct||0).toFixed(1)}% buried (Q=${(r.pocket_quality||0).toFixed(3)}, π:${r.pi_stacking||0}, XB:${r.halogen_bonds||0})` : (isMetUI ? `${r.metal_coord_bonds||0} inner / ${r.metal_outer_bonds||0} outer (Q=${(r.pocket_quality||0).toFixed(3)})` : `${r.f_apolar.toFixed(3)} (${r.hydrophobic_contacts} HP contacts)`))}</strong></div>
         <div class="descriptor"><span>2. Electrostatic Density / 1000 Å²</span><strong>${r.elec_density_1000A2.toFixed(2)} (${r.salt_bridges} SB${Math.abs((r.wSb ?? r.salt_bridges) - r.salt_bridges) > 0.25 ? ` (eff:${r.wSb.toFixed(1)})` : ''}, ${r.h_bonds} HB${isNucUI ? ` · 2'-OH:${r.hb_2oh||0}` : ""})</strong></div>
         <div class="descriptor"><span>3. Mean Joint Interface Confidence (w̄<sub>intf</sub>)</span><strong>${r.mean_w_intf.toFixed(3)} (wBSA: ${r.wBSA_A2} Å²)</strong></div>
-        <div class="descriptor"><span>4. Ordered Binding Loci (w ≥ 0.25)</span><strong>${(r.lociA && r.lociA.includes(":")) ? r.lociA : `${cAName}:${r.lociA || "—"}`} ↔ ${cBName}:${r.lociB || "—"} (${nConf} pair${(nConf) === 1 ? '' : 's'}, ${r.intf_residues} res)</strong></div>
+        <div class="descriptor"><span>4. Ordered Binding Loci (w ≥ 0.25)</span><strong>${escHtml((r.lociA && r.lociA.includes(":")) ? r.lociA : `${cAName}:${r.lociA || "—"}`)} ↔ ${escHtml(`${cBName}:${r.lociB || "—"}`)} (${nConf} pair${(nConf) === 1 ? '' : 's'}, ${r.intf_residues} res)</strong></div>
       `;
 
       const mathBox = document.getElementById("stepByStepMathBox");
@@ -5208,7 +5208,7 @@
         </tr>
         <tr>
           <td><strong>5. Full Chain Lengths, Loci &amp; Sequence Fingerprint</strong></td>
-          <td>Modality = <strong>${r.modality || 'PROTEIN-PROTEIN'}</strong> · Chain ${cAName} = <strong>${fLenA} ${uA}</strong>, Chain ${cBName} = <strong>${fLenB} ${uB}</strong> · Ordered Binding Loci = <strong>${(r.lociA && r.lociA.includes(":")) ? r.lociA : `${cAName}:${r.lociA || "—"}`} &leftrightarrow; ${cBName}:${r.lociB || "—"} (${r.intf_residues} contacting res)</strong> · Seq SHA-256 = <code>${r.sha256_id || "—"}</code></td>
+          <td>Modality = <strong>${r.modality || 'PROTEIN-PROTEIN'}</strong> · Chain ${escHtml(cAName)} = <strong>${fLenA} ${uA}</strong>, Chain ${escHtml(cBName)} = <strong>${fLenB} ${uB}</strong> · Ordered Binding Loci = <strong>${escHtml((r.lociA && r.lociA.includes(":")) ? r.lociA : `${cAName}:${r.lociA || "—"}`)} &leftrightarrow; ${escHtml(`${cBName}:${r.lociB || "—"}`)} (${r.intf_residues} contacting res)</strong> · Seq SHA-256 = <code>${r.sha256_id || "—"}</code></td>
           <td>Reports exact parsed polypeptide sizes alongside the ordered contacting residue intervals and deterministic sequence hash.</td>
         </tr>
       `;
@@ -5280,7 +5280,7 @@
       const pairDesc = topC.length
         ? topC.map(c => {
             const k = [c.ss?"Disulfide":"", c.cov?"Covalent":"", c.mcoord?"Metal-Coord":"", c.xb?"X-Bond":"", c.sb?"Salt Bridge":"", c.catpi?"Cation-π":"", c.pi?"π-Stack":"", c.hb2oh?"2'-OH H-Bond":"", c.hbBase?"Base H-Bond":"", c.hb?"H-Bond":"", c.hp?"Hydrophobic":""].filter(Boolean)[0] || "vdW";
-            return `<code>${c.resA} ↔ ${c.resB}</code> (${k}, ${c.minDist} Å)`;
+            return `<code>${escHtml(c.resA)} ↔ ${escHtml(c.resB)}</code> (${escHtml(k)}, ${c.minDist} Å)`;
           }).join("; ")
         : "No confident ordered atomic contacts (w ≥ 0.25) were found.";
 
@@ -5784,8 +5784,8 @@
         if (!tags.length) tags.push("vdW");
         tr.onclick = () => zoomToContactPair3D(r, c);
         tr.innerHTML = `
-          <td><strong>${c.resA}</strong></td>
-          <td><strong>${c.resB}</strong></td>
+          <td><strong>${escHtml(c.resA)}</strong></td>
+          <td><strong>${escHtml(c.resB)}</strong></td>
           <td><strong>${c.minDist.toFixed(2)}</strong></td>
           <td>${tags.join(", ")}</td>
           <td>${c.pae.toFixed(2)}</td>
@@ -6015,7 +6015,7 @@
         const bCls = hs.tier === "CRITICAL HOTSPOT" ? "badge-lost" : (hs.tier === "STRONG HOTSPOT" ? "badge-mod" : "badge-persist");
         tr.innerHTML = `
           <td>#${idx+1}</td>
-          <td><strong>${hs.label}</strong></td>
+          <td><strong>${escHtml(hs.label)}</strong></td>
           <td>${hs.burPct.toFixed(1)}%</td>
           <td>${hs.sb.toFixed(1)}</td>
           <td>${hs.hb.toFixed(1)}</td>
