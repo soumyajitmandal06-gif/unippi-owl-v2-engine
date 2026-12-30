@@ -133,7 +133,7 @@ CRYSTAL_BUFFER_JUNK = {
 METAL_CLUSTERS = {"SF4", "F4S", "FES", "F3S", "FS4", "CLF", "CFM", "MOS", "OEX"}
 CATALYTIC_METALS = {
     "MG", "ZN", "MN", "CA", "FE", "CU", "CO", "NI",
-    "CD", "PT", "AU", "HG", "GD", "RU", "OS", "IR", "PD", "W", "MO", "V",
+    "CD", "PT", "AU", "HG", "GD", "RU", "OS", "IR", "PD", "RH", "W", "MO", "V",
     "BA", "SR", "LA", "EU", "TB", "YB", "U", "AG", "PB", "BI", "TL",
     "GA", "IN", "SN", "SB", "CR"
 } | METAL_CLUSTERS
@@ -2899,15 +2899,22 @@ def process_structure_file(
     if len(chains) < 2:
         return []
 
-    conf_data = parse_companion_json(filepath, ordered_residues, meta=meta)
-    mode = detect_confidence_mode(ordered_residues, meta, conf_data)
-    if force_mode and str(force_mode).strip().lower() not in ("", "auto"):
-        fm = str(force_mode).strip().upper()
-        if fm in ("EXP", "C", "MODE_C", "MODE_C_EXP_CRYSTAL"):
-            mode = "MODE_C_EXP_CRYSTAL"
-        elif fm in ("PRED", "B", "MODE_B", "MODE_B_PRED_COORD"):
+    _fm = str(force_mode).strip().upper() if force_mode and str(force_mode).strip().lower() not in ("", "auto") else ""
+    if _fm in ("EXP", "C", "MODE_C", "MODE_C_EXP_CRYSTAL"):
+        conf_data = {
+            "has_json": False, "iptm": None, "ptm": None,
+            "ranking_score": None, "res_pae_matrix": None, "chain_pair_iptm": None,
+        }
+        mode = "MODE_C_EXP_CRYSTAL"
+    else:
+        conf_data = parse_companion_json(filepath, ordered_residues, meta=meta)
+        mode = detect_confidence_mode(ordered_residues, meta, conf_data)
+        if _fm == "PRED":
+            has_pae = conf_data.get("res_pae_matrix") is not None
+            mode = "MODE_A_PRED_FULL" if has_pae else "MODE_B_PRED_COORD"
+        elif _fm in ("B", "MODE_B", "MODE_B_PRED_COORD"):
             mode = "MODE_B_PRED_COORD"
-        elif fm in ("A", "FULL", "MODE_A", "MODE_A_PRED_FULL"):
+        elif _fm in ("A", "FULL", "MODE_A", "MODE_A_PRED_FULL"):
             mode = "MODE_A_PRED_FULL"
 
     complex_pca_frame = _compute_pca_frame_from_residues(ordered_residues)
@@ -3280,7 +3287,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.3): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.4): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")

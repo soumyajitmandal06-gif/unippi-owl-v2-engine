@@ -99,7 +99,7 @@ console.log(JSON.stringify(computeAlanineHotspotsJS(rec, 10).map(h => h.residue)
 
 
 def test_3_4_browser_json_guard_and_cli_ui_mode_parity():
-    assert "const isExpHeader = " in HTML_TEXT and "const activeJsons = isExpHeader ? [] :" in HTML_TEXT
+    assert "const isExpHeader = " in HTML_TEXT and ("const activeJsons = isExpHeader ? [] :" in HTML_TEXT or "const activeJsons = (_fm === \"exp\" || (isExpHeader && _fm !== \"pred\")) ? [] :" in HTML_TEXT)
     assert 'id="modeOverrideSelect"' in HTML_TEXT
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "t.pdb"
