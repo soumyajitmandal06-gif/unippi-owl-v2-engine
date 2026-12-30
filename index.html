@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="unippi-owl-build" content="2.1.4" />
+  <meta name="unippi-owl-build" content="2.1.5" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
@@ -2340,23 +2340,34 @@
         return el;
       }
       const clean = (atomName || "").replace(/[^A-Za-z]/g, "").toUpperCase();
-      if (clean === "CA" && rClean !== "CA") return "C";
+      if (clean === "CA" && rClean !== "CA" && rClean !== "OEC" && rClean !== "OEX") return "C";
       const two = clean.slice(0,2);
       const TWO_LETTER_METALS = new Set([
         "MG","ZN","FE","CA","NA","CO","MN","CU","NI",
-        "CD","PT","AU","HG","GD","RU","OS","IR","PD",
+        "CD","PT","AU","HG","GD","RU","OS","IR","PD","RH",
         "MO","BA","SR","LA","EU","TB","YB","AG","PB",
         "BI","TL","GA","IN","SN","SB","CR","LI","RB","CS"
       ]);
-      const PHOS_COFACTORS = new Set([
-        "ATP","ADP","AMP","ANP","GTP","GDP","GMP","GNP",
-        "CTP","CDP","CMP","TTP","TDP","TMP","UTP","UDP","UMP","POP","PPI"
-      ]);
+      const METAL_CLUSTERS = new Set(["SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX","OEC","CUB","CUA"]);
+      const COFACTOR_METALS = {
+        FE: new Set(["HEM","HEC","HEA","HEB","HEO","HDD","HDM","SRM","FDE","VER","1FH"]),
+        MG: new Set(["CLA","CHL","BCL","BPH","CL0"]),
+        CO: new Set(["B12","CNC","COB","COY","C2F"]),
+        MN: new Set(["OEC","OEX"]),
+        CA: new Set(["OEC","OEX"]),
+        NI: new Set(["F43","NFC"]),
+        MO: new Set(["MGD","MTE","MOS","CFM"]),
+        CU: new Set(["CUA","CUB"]),
+        ZN: new Set(["ZNH"]),
+        PT: new Set(["CPT","CBP","PTN"]),
+        RU: new Set(["RUC"]),
+      };
       if (two.length === 2 && (["CL","BR","SE"].includes(two) || TWO_LETTER_METALS.has(two))) {
-        if (two === "CA" && rClean !== "CA") return "C";
-        if (two === "PB" && PHOS_COFACTORS.has(rClean)) return "P";
-        if (TWO_LETTER_METALS.has(two) && (STANDARD_AA.has(rClean) || NUCLEOTIDES.has(rClean))) return clean.slice(0,1) || "C";
-        return two;
+        if (["CL","BR","SE"].includes(two)) return two;
+        if (!rClean || rClean === two || METAL_CLUSTERS.has(rClean) || (COFACTOR_METALS[two] && COFACTOR_METALS[two].has(rClean))) {
+          return two;
+        }
+        return clean.slice(0,1) || "C";
       }
       return clean.slice(0,1) || "C";
     }
@@ -2427,6 +2438,7 @@
       if (ext.endsWith(".cif") || ext.endsWith(".mmcif") || text.includes("_atom_site.")) {
         let inLoop = false, headers = [];
         let inExptlLoop = false, exptlHeaders = [];
+        let expectExptlMethod = false, inExptlSemi = false, exptlSemiBuf = [];
         let firstModelNum = null;
         for (const rawLine of lines) {
           const s = rawLine.trim();
@@ -2435,9 +2447,37 @@
             if (inExptlLoop) inExptlLoop = false;
             continue;
           }
+          if (inExptlSemi) {
+            if (s.startsWith(";")) {
+              const mVal = exptlSemiBuf.join(" ").replace(/^['"\s]+|['"\s]+$/g, "");
+              if (mVal && mVal !== "?" && mVal !== ".") {
+                if (meta.method === "UNKNOWN") meta.method = mVal;
+                else if (!meta.method.includes(mVal)) meta.method = `${meta.method}; ${mVal}`;
+              }
+              inExptlSemi = false; exptlSemiBuf = [];
+              continue;
+            }
+            exptlSemiBuf.push(s);
+            continue;
+          }
           if (s.startsWith("_exptl.method") && s.split(/\s+/)[0] === "_exptl.method") {
-            const exVal = s.split(/\s+/).slice(1).join(" ").replace(/^['"]|['"]$/g, "");
+            const exParts = s.split(/\s+/);
+            const exVal = exParts.slice(1).join(" ").replace(/^['"]|['"]$/g, "");
             if (exVal && exVal !== "?" && exVal !== ".") { meta.method = exVal; continue; }
+            if (exParts.length === 1 && !inExptlLoop) { expectExptlMethod = true; continue; }
+          }
+          if (expectExptlMethod) {
+            expectExptlMethod = false;
+            if (s.startsWith(";")) {
+              const firstChunk = s.slice(1).trim();
+              exptlSemiBuf = firstChunk ? [firstChunk] : [];
+              inExptlSemi = true;
+              continue;
+            } else if (!s.startsWith("_") && !s.startsWith("data_") && s !== "loop_") {
+              const mVal = s.replace(/^['"\s]+|['"\s]+$/g, "");
+              if (mVal && mVal !== "?" && mVal !== ".") meta.method = mVal;
+              continue;
+            }
           }
           if (s.startsWith("_ma_qa_metric")) meta.has_qa_header = "TRUE";
           if (s === "loop_") { inLoop = false; headers = []; inExptlLoop = false; exptlHeaders = []; continue; }
@@ -2449,6 +2489,12 @@
           if (inExptlLoop && exptlHeaders.length > 0) {
             if (s.startsWith("_") || s.startsWith("data_")) { inExptlLoop = false; }
             else {
+              if (s.startsWith(";") && exptlHeaders.length === 1 && exptlHeaders[0] === "method") {
+                const firstChunk = s.slice(1).trim();
+                exptlSemiBuf = firstChunk ? [firstChunk] : [];
+                inExptlSemi = true;
+                continue;
+              }
               const exToks = tokenizeCIFLine(s);
               if (exToks.length === exptlHeaders.length) {
                 const exRow = {};
@@ -2474,7 +2520,14 @@
             const row = {};
             for (let k = 0; k < headers.length; k++) row[headers[k]] = toks[k];
             const group = row["group_PDB"] || "ATOM";
-            const resName = (row["label_comp_id"] || row["auth_comp_id"] || "UNK").toUpperCase();
+            const cifPick = (k1, k2, def) => {
+              const v1 = row[k1];
+              if (v1 && v1 !== "." && v1 !== "?") return v1;
+              const v2 = row[k2];
+              if (v2 && v2 !== "." && v2 !== "?") return v2;
+              return def;
+            };
+            const resName = cifPick("label_comp_id", "auth_comp_id", "UNK").toUpperCase();
             if (CRYSTAL_BUFFER_JUNK.has(resName)) continue;
             let alt = row["label_alt_id"] || ".";
             if (alt === "." || alt === "?") alt = "";
@@ -2483,11 +2536,11 @@
               if (firstModelNum === null) firstModelNum = modelNum;
               else if (modelNum !== firstModelNum) continue;
             }
-            let name = (row["label_atom_id"] || row["auth_atom_id"] || "CA").trim();
+            let name = cifPick("label_atom_id", "auth_atom_id", "CA").trim();
             if (name.length >= 2 && name[0] === name[name.length-1] && (name[0] === "'" || name[0] === '"')) name = name.slice(1, -1);
             if (resName === "GLY" && name === "CB") continue;
-            const chainId = row["auth_asym_id"] || row["label_asym_id"] || "A";
-            const rSeqStr = row["auth_seq_id"] || row["label_seq_id"] || "1";
+            const chainId = cifPick("auth_asym_id", "label_asym_id", "A");
+            const rSeqStr = cifPick("auth_seq_id", "label_seq_id", "1");
             const parsedSeqC = (rSeqStr !== "." && rSeqStr !== "?") ? parseInt(rSeqStr, 10) : 1;
             const resSeq = Number.isNaN(parsedSeqC) ? 1 : parsedSeqC;
             let ins = row["pdbx_PDB_ins_code"] || "";
@@ -2964,7 +3017,7 @@
     function computeMetalCoordQualityJS(resA, resB, pairWeightFn) {
       let totalEff = 0.0;
       for (const [ionList, partnerList] of [[resA, resB], [resB, resA]]) {
-        const ions = ionList.filter(r => r.entityType === "ION" && r.atoms && r.atoms.length);
+        const ions = ionList.filter(r => (r.entityType === "ION" || r.entityType === "LIGAND") && r.atoms && r.atoms.length);
         if (!ions.length) continue;
         for (const ir of ions) {
           for (const ia of ir.atoms) {
@@ -3442,7 +3495,7 @@
           const cInfo = resContrib.get(r.key) || { sb:0, hb:0, hp:0, pi:0, xb:0 };
           const freeS = sasaFreeAEff[r.key] !== undefined ? sasaFreeAEff[r.key] : (sasaFreeBEff[r.key] || 0);
           const fBuried = freeS > 1.0 ? Math.max(0.0, (freeS - (sasaCompEff[r.key]||0)) / freeS) : 0.0;
-          mutCatalog.push({ key: r.key, label: `${r.chainId}:${cname}${r.resSeq}`, chainId: r.chainId, resSeq: r.resSeq, wtName: cname, entityType: r.entityType, cInfo, fBuried, inHel, coord: r.cbCoord });
+          mutCatalog.push({ key: r.key, label: `${r.chainId}:${cname}${r.resSeq}${r.ins || ""}`, chainId: r.chainId, resSeq: r.resSeq, ins: r.ins || "", wtName: cname, entityType: r.entityType, cInfo, fBuried, inHel, coord: r.cbCoord });
         });
       }
 
@@ -3555,7 +3608,7 @@
       for (const r of [...resA, ...resB]) {
         const gi = resToIdx.get(r.key);
         if (gi !== undefined) {
-          _lblToIdx.set(`${r.chainId}:${r.resName}${r.resSeq}`, gi);
+          _lblToIdx.set(`${r.chainId}:${r.resName}${r.resSeq}${r.ins || ""}`, gi);
           _plddtByIdx.set(gi, rawPlddt(r));
         }
       }

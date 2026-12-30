@@ -296,27 +296,35 @@ def infer_element(atom_name: str, raw_el: str = "", res_name: str = "") -> str:
             return "C"
         return el
     clean = "".join(ch for ch in (atom_name or "") if ch.isalpha()).upper()
-    if clean == "CA" and r_clean != "CA":
+    if clean == "CA" and r_clean not in ("CA", "OEC", "OEX"):
         return "C"
     _TWO_LETTER_METALS = {
         "MG", "ZN", "FE", "CA", "NA", "CO", "MN", "CU", "NI",
-        "CD", "PT", "AU", "HG", "GD", "RU", "OS", "IR", "PD",
+        "CD", "PT", "AU", "HG", "GD", "RU", "OS", "IR", "PD", "RH",
         "MO", "BA", "SR", "LA", "EU", "TB", "YB", "AG", "PB",
         "BI", "TL", "GA", "IN", "SN", "SB", "CR", "LI", "RB", "CS"
     }
-    _PHOS_COFACTORS = {
-        "ATP", "ADP", "AMP", "ANP", "GTP", "GDP", "GMP", "GNP",
-        "CTP", "CDP", "CMP", "TTP", "TDP", "TMP", "UTP", "UDP", "UMP", "POP", "PPI"
+    _METAL_CLUSTERS = {"SF4", "F4S", "FES", "F3S", "FS4", "CLF", "CFM", "MOS", "OEX", "OEC", "CUB", "CUA"}
+    _COFACTOR_METALS = {
+        "FE": {"HEM", "HEC", "HEA", "HEB", "HEO", "HDD", "HDM", "SRM", "FDE", "VER", "1FH"},
+        "MG": {"CLA", "CHL", "BCL", "BPH", "CL0"},
+        "CO": {"B12", "CNC", "COB", "COY", "C2F"},
+        "MN": {"OEC", "OEX"},
+        "CA": {"OEC", "OEX"},
+        "NI": {"F43", "NFC"},
+        "MO": {"MGD", "MTE", "MOS", "CFM"},
+        "CU": {"CUA", "CUB"},
+        "ZN": {"ZNH"},
+        "PT": {"CPT", "CBP", "PTN"},
+        "RU": {"RUC"},
     }
     if len(clean) >= 2 and (clean[:2] in {"CL", "BR", "SE"} or clean[:2] in _TWO_LETTER_METALS):
         two = clean[:2]
-        if two == "CA" and r_clean != "CA":
-            return "C"
-        if two == "PB" and r_clean in _PHOS_COFACTORS:
-            return "P"
-        if two in _TWO_LETTER_METALS and (r_clean in STANDARD_AA or r_clean in NUCLEOTIDES):
-            return clean[:1]
-        return two
+        if two in {"CL", "BR", "SE"}:
+            return two
+        if not r_clean or r_clean == two or r_clean in _METAL_CLUSTERS or r_clean in _COFACTOR_METALS.get(two, ()):
+            return two
+        return clean[:1]
     return clean[:1] if clean else "C"
 
 def deduplicate_altlocs(atoms: List[Atom]) -> List[Atom]:
@@ -441,6 +449,9 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
     atom_headers: List[str] = []
     in_exptl_loop = False
     exptl_headers: List[str] = []
+    expect_exptl_method = False
+    in_exptl_semi = False
+    exptl_semi_buf: List[str] = []
     first_model_num: Optional[str] = None
 
     for line in lines:
@@ -451,10 +462,38 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
             if in_exptl_loop:
                 in_exptl_loop = False
             continue
+        if in_exptl_semi:
+            if s.startswith(";"):
+                m_val = " ".join(exptl_semi_buf).strip("'\" ")
+                if m_val and m_val not in ("?", "."):
+                    if meta["method"] == "UNKNOWN":
+                        meta["method"] = m_val
+                    elif m_val not in meta["method"]:
+                        meta["method"] = f"{meta['method']}; {m_val}"
+                in_exptl_semi = False
+                exptl_semi_buf = []
+                continue
+            exptl_semi_buf.append(s)
+            continue
         if s.startswith("_exptl.method") and s.split()[0] == "_exptl.method":
             parts_ex = s.split(None, 1)
             if len(parts_ex) == 2 and parts_ex[1].strip("'\"") not in ("?", "."):
                 meta["method"] = parts_ex[1].strip("'\"")
+                continue
+            if len(parts_ex) == 1 and not in_exptl_loop:
+                expect_exptl_method = True
+                continue
+        if expect_exptl_method:
+            expect_exptl_method = False
+            if s.startswith(";"):
+                first_chunk = s[1:].strip()
+                exptl_semi_buf = [first_chunk] if first_chunk else []
+                in_exptl_semi = True
+                continue
+            elif not s.startswith("_") and not s.startswith("data_") and s != "loop_":
+                m_val = s.strip("'\" ")
+                if m_val and m_val not in ("?", "."):
+                    meta["method"] = m_val
                 continue
         if s.startswith("_ma_qa_metric"):
             meta["has_qa_header"] = "TRUE"
@@ -472,6 +511,11 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
             if s.startswith("_") or s.startswith("data_"):
                 in_exptl_loop = False
             else:
+                if s.startswith(";") and len(exptl_headers) == 1 and exptl_headers[0] == "method":
+                    first_chunk = s[1:].strip()
+                    exptl_semi_buf = [first_chunk] if first_chunk else []
+                    in_exptl_semi = True
+                    continue
                 ex_toks = _tokenize_mmcif_line(s)
                 if len(ex_toks) == len(exptl_headers):
                     ex_row = dict(zip(exptl_headers, ex_toks))
@@ -496,7 +540,15 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
             row = dict(zip(atom_headers, tokens))
             group_pdb = row.get("group_PDB", "ATOM")
             is_het = (group_pdb == "HETATM")
-            res_name = row.get("label_comp_id", row.get("auth_comp_id", "UNK")).upper()
+            def _cif_pick(k1: str, k2: str, default: str) -> str:
+                v1 = row.get(k1, "")
+                if v1 and v1 not in (".", "?"):
+                    return v1
+                v2 = row.get(k2, "")
+                if v2 and v2 not in (".", "?"):
+                    return v2
+                return default
+            res_name = _cif_pick("label_comp_id", "auth_comp_id", "UNK").upper()
             if res_name in CRYSTAL_BUFFER_JUNK:
                 continue
             alt_loc = row.get("label_alt_id", ".")
@@ -510,13 +562,13 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                     continue
             try:
                 serial = int(row.get("id", "0"))
-                name = row.get("label_atom_id", row.get("auth_atom_id", "CA")).strip()
+                name = _cif_pick("label_atom_id", "auth_atom_id", "CA").strip()
                 if len(name) >= 2 and name[0] == name[-1] and name[0] in ("'", '"'):
                     name = name[1:-1]
                 if res_name == "GLY" and name == "CB":
                     continue
-                chain_id = row.get("auth_asym_id", row.get("label_asym_id", "A"))
-                res_seq_str = row.get("auth_seq_id", row.get("label_seq_id", "1"))
+                chain_id = _cif_pick("auth_asym_id", "label_asym_id", "A")
+                res_seq_str = _cif_pick("auth_seq_id", "label_seq_id", "1")
                 res_seq = int(res_seq_str) if res_seq_str not in (".", "?") else 1
                 ins_code = row.get("pdbx_PDB_ins_code", "")
                 if ins_code in (".", "?"):
@@ -1535,7 +1587,7 @@ def _compute_metal_coord_quality(residues_a, residues_b, pair_weight_fn) -> floa
     """Continuous HSAB + bond-valence + tetrahedral/octahedral angular geometry score."""
     total_eff = 0.0
     for ion_list, partner_list in ((residues_a, residues_b), (residues_b, residues_a)):
-        ions = [r for r in ion_list if r.entity_type == "ION" and r.atoms]
+        ions = [r for r in ion_list if r.entity_type in ("ION", "LIGAND") and r.atoms]
         if not ions:
             continue
         for ir in ions:
@@ -2292,12 +2344,12 @@ def analyze_interface_pair(
         _lhs_re = re.compile(r"^([A-Z]{1,3})?(-?\d+)([A-Z]?)$")
         _compact_re = re.compile(rf"^([A-Z]{{1,3}})?(-?\d+)([A-Z]?)({_aa3_pat}|[ACDEFGHIKLMNPQRSTVWY])$")
         for m_str in custom_mutations:
-            s_clean = m_str.strip().upper()
-            if not s_clean or ":" not in s_clean:
+            s_raw = (m_str or "").strip()
+            if not s_raw or ":" not in s_raw:
                 continue
-            c_target, rest = s_clean.split(":", 1)
+            c_target, rest_raw = s_raw.split(":", 1)
             c_target = c_target.strip()
-            rest = rest.strip()
+            rest = rest_raw.strip().upper()
             m_sep = _sep_re.match(rest)
             if m_sep:
                 lhs, tail = m_sep.group(1).strip(), m_sep.group(2).strip()
@@ -2316,7 +2368,10 @@ def analyze_interface_pair(
                 ins_req = (m_cmp.group(3) or "").strip()
                 tail = m_cmp.group(4).strip()
             wt_r = ONE_TO_THREE.get(wt_raw, wt_raw)
-            mut_3 = ONE_TO_THREE.get(tail, tail if tail in STANDARD_AA else "ALA")
+            mut_3 = ONE_TO_THREE.get(tail, tail if tail in STANDARD_AA else None)
+            if not mut_3:
+                print(f"[WARN] Ignoring custom mutation '{m_str}': invalid target amino acid '{tail}'.", file=sys.stderr)
+                continue
             parsed_custom.setdefault((c_target, r_num, ins_req), []).append((wt_r if wt_r in STANDARD_AA else "", mut_3))
 
     for chain_list in (residues_a, residues_b):
@@ -2330,7 +2385,7 @@ def analyze_interface_pair(
             f_buried = max(0.0, (free_s - sasa_comp_eff.get(r.key, 0.0)) / free_s) if free_s > 1.0 else 0.0
             fx_chain = chain_remap.get(r.chain_id, r.chain_id[:1]) if chain_remap else r.chain_id[:1]
 
-            mut_key = (r.chain_id.upper(), r.res_seq, r.ins_code.upper())
+            mut_key = (r.chain_id, r.res_seq, r.ins_code.upper())
             if r.entity_type == "PROTEIN" and mut_key in parsed_custom:
                 for wt_req, target_aa in [x for x in parsed_custom[mut_key] if not x[0] or x[0] == cname]:
                     ddg_val = round(evaluate_custom_mutation_ddg(cname, target_aa, c_info, f_buried, in_helix) * (1.0 if cname == "PRO" else residue_plateau_conf(r)), 2)
@@ -2474,7 +2529,7 @@ def analyze_interface_pair(
     rna_ssi = round((n_hb_base + n_pi + n_catpi) / max(1, rna_tot_spec), 3) if is_nucleic_pair else 0.0
 
     def _loci_span(keys: List[str]) -> str:
-        nums = [int(m.group(1)) for k in keys for m in [re.search(r"(\d+)$", k)] if m]
+        nums = [int(m.group(1)) for k in keys for m in [re.search(r"(-?\d+)[A-Za-z]?$", k)] if m]
         return f"{min(nums)}-{max(nums)}" if nums else "None"
 
     _p_res_all = [r for r in (list(residues_a) + list(residues_b)) if getattr(r, "entity_type", "") == "PROTEIN"]
@@ -2490,7 +2545,7 @@ def analyze_interface_pair(
     _idx_a = [res_to_global_idx[r.key] for r in residues_a if r.key in res_to_global_idx]
     _idx_b = [res_to_global_idx[r.key] for r in residues_b if r.key in res_to_global_idx]
     pair_ipsae = _compute_ipsae_core(conf_data.get("res_pae_matrix") if conf_data else None, _idx_a, _idx_b)
-    _lbl_to_idx = {f"{r.chain_id}:{r.res_name}{r.res_seq}": res_to_global_idx[r.key] for r in (list(residues_a) + list(residues_b)) if r.key in res_to_global_idx}
+    _lbl_to_idx = {f"{r.chain_id}:{r.res_name}{r.res_seq}{r.ins_code}": res_to_global_idx[r.key] for r in (list(residues_a) + list(residues_b)) if r.key in res_to_global_idx}
     _plddt_by_idx = {res_to_global_idx[r.key]: residue_raw_plddt(r) for r in (list(residues_a) + list(residues_b)) if r.key in res_to_global_idx}
     _c_idx_pairs = [(_lbl_to_idx[c["res_a"]], _lbl_to_idx[c["res_b"]]) for c in residue_contact_log if c["min_dist_A"] <= active_cutoff and c["res_a"] in _lbl_to_idx and c["res_b"] in _lbl_to_idx]
     pair_pdockq2 = _compute_pdockq2_core(conf_data.get("res_pae_matrix") if conf_data else None, _c_idx_pairs, _plddt_by_idx)
@@ -3287,7 +3342,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.4): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.5): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")

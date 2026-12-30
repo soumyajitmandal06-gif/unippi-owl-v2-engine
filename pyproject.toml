@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "unippi-owl-v2"
-version = "2.1.4"
+version = "2.1.5"
 description = "UniPPI-OWL v2.0: Dual-Engine Client-Side Biophysical & ESM-2 pLM Residual Auditing for AF3, Boltz, and Experimental Complexes"
 readme = "README.md"
 requires-python = ">=3.10"
