@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="unippi-owl-build" content="2.1.9" />
+  <meta name="unippi-owl-build" content="2.1.10" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
@@ -2127,7 +2127,7 @@
     function applyDomainSplitJS(ordered, chains, splitSpec, warnLog=null) {
       if (!splitSpec) return { ordered, chains };
       const emitWarn = (msg) => {
-        if (warnLog) warnLog.push(`<div style="color:var(--amber); font-weight:600;">[Domain Split Notice] ${msg}</div>`);
+        if (warnLog) warnLog.push(`<div style="color:var(--amber); font-weight:600;">[Domain Split Notice] ${escHtml(msg)}</div>`);
         showToast(`Domain Split Notice: ${msg}`, "warn");
       };
       if (!splitSpec.includes(":")) {
@@ -2201,7 +2201,7 @@
       const up = s.toUpperCase();
       if (AF3_ALLOWED_CCDS.has(up) || Object.prototype.hasOwnProperty.call(CCD_TO_SMILES, up)) return true;
       // Treat pure 2-5 char organic SMILES (e.g., CCO, CCN, CCC, CCCO, CCl) or ring-digit SMILES (e.g., C1CCC, c1cc1) as SMILES, not CCD
-      if (/^(?:Cl|Br|[CNOSPFI]){2,5}$/.test(s)) return false;
+      if (/^(?:Cl|Br|[BCNOSPFI]){1,5}$/.test(s)) return false;
       if (/^[CNOSPFIBcnosp][1-9](?:Cl|Br|[CNOSPFIBcnosp1-9]){1,3}$/.test(s)) return false;
       return true;
     }
@@ -2303,6 +2303,17 @@
     const meanArr = (arr, def=0.0) => arr.length ? arr.reduce((s,x)=>s+x,0)/arr.length : def;
 
     function sha256Hex16(ascii) {
+      const _rawStr = String(ascii ?? "");
+      let _utf8 = "";
+      for (let _i = 0; _i < _rawStr.length; _i++) {
+        const _cp = _rawStr.codePointAt(_i);
+        if (_cp > 0xFFFF) _i++;
+        if (_cp < 0x80) _utf8 += String.fromCharCode(_cp);
+        else if (_cp < 0x800) _utf8 += String.fromCharCode(0xC0 | (_cp >> 6), 0x80 | (_cp & 0x3F));
+        else if (_cp < 0x10000) _utf8 += String.fromCharCode(0xE0 | (_cp >> 12), 0x80 | ((_cp >> 6) & 0x3F), 0x80 | (_cp & 0x3F));
+        else _utf8 += String.fromCharCode(0xF0 | (_cp >> 18), 0x80 | ((_cp >> 12) & 0x3F), 0x80 | ((_cp >> 6) & 0x3F), 0x80 | (_cp & 0x3F));
+      }
+      ascii = _utf8;
       function rightRotate(v, amount) { return (v >>> amount) | (v << (32 - amount)); }
       const mathPow = Math.pow, maxWord = mathPow(2, 32);
       let result = "", words = [], asciiBitLength = ascii.length * 8;
@@ -2605,7 +2616,7 @@
               let name = cifPick("label_atom_id", "auth_atom_id", "CA").trim();
               if (name.length >= 2 && name[0] === name[name.length-1] && (name[0] === "'" || name[0] === '"')) name = name.slice(1, -1);
               if (resName === "GLY" && name === "CB") continue;
-              const chainId = cifPick("auth_asym_id", "label_asym_id", "A");
+              const chainId = cifPick("auth_asym_id", "label_asym_id", "");
               let ins = row["pdbx_PDB_ins_code"] || "";
               if (ins === "." || ins === "?") ins = "";
               const rawAuthSeq = String(row["auth_seq_id"] || "").trim();
@@ -8288,6 +8299,13 @@
         }
       }
       const nRes = caPlddts.length;
+      if (nRes > 0) {
+        let maxP = -Infinity, minP = Infinity;
+        for (const v of caPlddts) { if (v > maxP) maxP = v; if (v < minP) minP = v; }
+        if (minP >= 0.0 && maxP <= 1.0 && maxP > 0.0) {
+          for (let k = 0; k < caPlddts.length; k++) caPlddts[k] *= 100.0;
+        }
+      }
       const meanPlddt = nRes ? caPlddts.reduce((a, b) => a + b, 0) / nRes : null;
       const pctDisordered = nRes ? (100.0 * caPlddts.filter(v => v < 70.0).length / nRes) : null;
       const s = String(seqFallback || "").toUpperCase();

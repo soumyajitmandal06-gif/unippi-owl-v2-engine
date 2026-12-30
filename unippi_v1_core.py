@@ -428,6 +428,12 @@ def parse_pdb_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
         for a in atoms:
             if a.chain_id == "":
                 a.chain_id = blank_chain
+    if any(a.chain_id == "" for a in atoms):
+        used_chains = {a.chain_id for a in atoms if a.chain_id}
+        blank_chain = _pick_blank_chain_id(used_chains)
+        for a in atoms:
+            if a.chain_id == "":
+                a.chain_id = blank_chain
     return deduplicate_altlocs(atoms), meta
 
 def _tokenize_mmcif_line(line: str) -> List[str]:
@@ -624,7 +630,7 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                         name = name[1:-1]
                     if res_name == "GLY" and name == "CB":
                         continue
-                    chain_id = _cif_pick("auth_asym_id", "label_asym_id", "A")
+                    chain_id = _cif_pick("auth_asym_id", "label_asym_id", "")
                     ins_code = row.get("pdbx_PDB_ins_code", "")
                     if ins_code in (".", "?"):
                         ins_code = ""
@@ -663,6 +669,12 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                 except (ValueError, KeyError):
                     continue
 
+    if any(a.chain_id == "" for a in atoms):
+        used_chains = {a.chain_id for a in atoms if a.chain_id}
+        blank_chain = _pick_blank_chain_id(used_chains)
+        for a in atoms:
+            if a.chain_id == "":
+                a.chain_id = blank_chain
     return deduplicate_altlocs(atoms), meta
 
 def _set_residue_chain(r: Residue, new_cid: str) -> None:
@@ -3435,7 +3447,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.9): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.10): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")

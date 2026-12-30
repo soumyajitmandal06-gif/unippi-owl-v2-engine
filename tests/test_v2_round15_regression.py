@@ -161,9 +161,11 @@ def test_round15_all():
     assert len(py_hs) == 2 and py_hs[0]["ddG_ala_conf_kcal"] == 1.6, py_hs
     print("[PASS] #7 (MEDIUM): Python compute_alanine_hotspots ignores non-dict contacts cleanly")
 
-    # Version 2.1.9 sync
-    assert 'version = "2.1.9"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert '<meta name="unippi-owl-build" content="2.1.9" />' in (ROOT / "index.html").read_text(encoding="utf-8")
+    # Version sync check (forward-compatible)
+    import re as _re
+    m_t = _re.search(r'version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    m_h = _re.search(r'<meta name="unippi-owl-build" content="([0-9]+\.[0-9]+\.[0-9]+)" />', (ROOT / "index.html").read_text(encoding="utf-8"))
+    assert m_t and m_h and m_t.group(1) == m_h.group(1)
     print("\n=== ALL ROUND 15 (v2.1.9) FORENSIC REGRESSION CHECKS PASSED ===")
 
 
