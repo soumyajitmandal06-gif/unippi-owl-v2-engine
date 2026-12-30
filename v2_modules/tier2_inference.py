@@ -94,13 +94,22 @@ def extract_interface_seqs_from_chains(chains: Dict, chain_a: str, chain_b: str,
 
 def _select_interface_window(seq: str, iface_idxs: List[int], max_len: int = 1022) -> Tuple[str, List[int], int, bool]:
     """
-    Center a max_len window around the interface residues when len(seq) > max_len,
-    preventing silent N-terminal truncation from dropping C-terminal interfaces.
+    Select a max_len window maximizing covered interface residues when len(seq) > max_len,
+    preventing midpoint centering from dropping split N-/C-terminal interfaces.
     """
     if len(seq) <= max_len:
         return seq, iface_idxs, 0, False
-    if iface_idxs:
-        center = int(round(0.5 * (min(iface_idxs) + max(iface_idxs))))
+    valid_sorted = sorted(set(i for i in iface_idxs if 0 <= i < len(seq)))
+    if valid_sorted:
+        best_l = 0
+        best_r = 0
+        l = 0
+        for r in range(len(valid_sorted)):
+            while valid_sorted[r] - valid_sorted[l] >= max_len:
+                l += 1
+            if (r - l) > (best_r - best_l):
+                best_l, best_r = l, r
+        center = int(round(0.5 * (valid_sorted[best_l] + valid_sorted[best_r])))
         start = max(0, min(len(seq) - max_len, center - max_len // 2))
     else:
         start = 0

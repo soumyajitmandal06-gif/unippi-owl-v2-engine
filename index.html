@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="unippi-owl-build" content="2.1.5" />
+  <meta name="unippi-owl-build" content="2.1.6" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
@@ -1743,9 +1743,9 @@
       return n === null ? defVal : Math.max(0.0, Math.min(31.75, n));
     }
     const NUCLEOTIDES = new Set(["A","C","G","U","DA","DC","DG","DT","ADE","CYT","GUA","THY","URA"]);
-    const CRYSTAL_BUFFER_JUNK = new Set(["HOH","WAT","DOD","GOL","EDO","PEG","PGE","PG4","1PE","2PE","PE4","P6G","MPD","SO4","PO4","CL","NA","K","ACT","ACY","DMS","MES","TRS","CIT","FMT","NO3","BR","IOD","IPA","EOH","BU1","BME","NH4","CAC","IMD","EPE","HEP","TAR","TLA","SUC","MLI","STE","OLC","OLA","OLB","PLM","MYR","LMT","DMU","BOG","BNG","NGZ","OGG","C8E","C10","LDA","LDAO","SDS","F09","AZI","BCT","C12","CHA","CHL","CLR","CO3","CPS","DDM","DMP","DOP","DPP","FOS","NG","NP4","OG","POP","SCN","TWE","TX1"]);
-    const METAL_CLUSTERS = new Set(["SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX"]);
-    const CATALYTIC_METALS = new Set(["MG","ZN","MN","CA","FE","CU","CO","NI","CD","PT","AU","HG","GD","RU","OS","IR","PD","RH","W","MO","V","BA","SR","LA","EU","TB","YB","U","AG","PB","BI","TL","GA","IN","SN","SB","CR","SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX"]);
+    const CRYSTAL_BUFFER_JUNK = new Set(["HOH","WAT","DOD","GOL","EDO","PEG","PGE","PG4","1PE","2PE","PE4","P6G","MPD","SO4","PO4","CL","NA","K","ACT","ACY","DMS","MES","TRS","CIT","FMT","NO3","BR","IOD","IPA","EOH","BU1","BME","NH4","CAC","IMD","EPE","HEP","TAR","TLA","SUC","MLI","STE","OLC","OLA","OLB","PLM","MYR","LMT","DMU","BOG","BNG","NGZ","OGG","C8E","C10","LDA","LDAO","SDS","F09","AZI","BCT","C12","CHA","CLR","CO3","CPS","DDM","DMP","DOP","DPP","FOS","NG","NP4","OG","POP","SCN","TWE","TX1"]);
+    const METAL_CLUSTERS = new Set(["SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX","OEC","CUB","CUA"]);
+    const CATALYTIC_METALS = new Set(["MG","ZN","MN","CA","FE","CU","CO","NI","CD","PT","AU","HG","GD","RU","OS","IR","PD","RH","W","MO","V","BA","SR","LA","EU","TB","YB","U","AG","PB","BI","TL","GA","IN","SN","SB","CR","SF4","F4S","FES","F3S","FS4","CLF","CFM","MOS","OEX","OEC","CUB","CUA"]);
     const GLYCAN_RESNAMES = new Set(["NAG","MAN","BMA","FUC","SIA","NDG","GLC","GAL","FRU","FUL","BGC","A2G","NGA","XYS","SUC","TRE","MAL"]);
     const NUCLEOBASE_RINGS = {
       A: new Set(["N1","C2","N3","C4","C5","C6","N7","C8","N9"]),
@@ -2182,13 +2182,17 @@
         return { ordered, chains };
       }
       const c1 = `${scCid}_D1`, c2 = `${scCid}_D2`;
-      for (const r of d1) { r.chainId = c1; r.key = `${c1}|${r.resSeq}|${r.ins}`; for (const a of r.atoms) a.chainId = c1; }
-      for (const r of d2) { r.chainId = c2; r.key = `${c2}|${r.resSeq}|${r.ins}`; for (const a of r.atoms) a.chainId = c2; }
-      delete chains[scCid];
-      chains[c1] = d1; chains[c2] = d2;
-      const keptSet = new Set(Object.values(chains).flat());
-      ordered = ordered.filter(r => keptSet.has(r));
-      return { ordered, chains };
+      const d1Clone = d1.map(r => ({ ...r, chainId: c1, key: `${c1}|${r.resSeq}|${r.ins}`, atoms: r.atoms.map(a => ({ ...a, chainId: c1 })) }));
+      const d2Clone = d2.map(r => ({ ...r, chainId: c2, key: `${c2}|${r.resSeq}|${r.ins}`, atoms: r.atoms.map(a => ({ ...a, chainId: c2 })) }));
+      const d1Map = new Map(d1.map((r, i) => [r, d1Clone[i]]));
+      const d2Map = new Map(d2.map((r, i) => [r, d2Clone[i]]));
+      const nextChains = Object.assign({}, chains);
+      delete nextChains[scCid];
+      nextChains[c1] = d1Clone;
+      nextChains[c2] = d2Clone;
+      const keptSet = new Set(Object.values(nextChains).flat());
+      const nextOrdered = ordered.map(r => d1Map.get(r) || d2Map.get(r) || r).filter(r => keptSet.has(r));
+      return { ordered: nextOrdered, chains: nextChains };
     }
 
     function isCcdCodeJS(str) {
@@ -2196,14 +2200,16 @@
       if (!s || s.length > 5 || !/^[A-Za-z0-9]+$/.test(s)) return false;
       const up = s.toUpperCase();
       if (AF3_ALLOWED_CCDS.has(up) || Object.prototype.hasOwnProperty.call(CCD_TO_SMILES, up)) return true;
-      // Treat pure 2-5 char organic SMILES (e.g., CCO, CCN, CCC, CCCO, CCl) as SMILES, not CCD
+      // Treat pure 2-5 char organic SMILES (e.g., CCO, CCN, CCC, CCCO, CCl) or ring-digit SMILES (e.g., C1CCC, c1cc1) as SMILES, not CCD
       if (/^(?:Cl|Br|[CNOSPFI]){2,5}$/.test(s)) return false;
+      if (/^[CNOSPFIBcnosp][1-9](?:Cl|Br|[CNOSPFIBcnosp1-9]){1,3}$/.test(s)) return false;
       return true;
     }
 
     function validateSmilesSyntaxJS(smiles) {
       if (!smiles || !smiles.length) return "Empty SMILES string.";
       if (/\s/.test(smiles)) return "SMILES cannot contain whitespace.";
+      if (/\(\s*\)/.test(smiles)) return "Empty branch '()' in SMILES.";
       let paren = 0, inBr = false, atomsSeen = 0;
       const ringParity = {};
       let i = 0, n = smiles.length;
@@ -2372,18 +2378,41 @@
       return clean.slice(0,1) || "C";
     }
 
+    function parseAtomSerialJS(rawStr, fallback = 0) {
+      const s = String(rawStr ?? "").trim();
+      if (!s || s === "." || s === "?") return fallback;
+      if (/^-?\d+$/.test(s)) return parseInt(s, 10);
+      if (/^[0-9A-Za-z]+$/.test(s)) {
+        const b36 = parseInt(s, 36);
+        if (Number.isFinite(b36)) return b36;
+      }
+      return fallback;
+    }
+
+    function pickBlankChainIdJS(usedChains) {
+      const pool = ["A", "_", ..."ZYXWVUTSRQPONMLKJIHGFEDCB", ..."0123456789", ..."abcdefghijklmnopqrstuvwxyz"];
+      for (const cand of pool) {
+        if (!usedChains.has(cand)) return cand;
+      }
+      return "_0";
+    }
+
     function tokenizeCIFLine(line) {
       const tokens = [];
       let i = 0, n = line.length;
       while (i < n) {
         while (i < n && /\s/.test(line[i])) i++;
         if (i >= n) break;
+        if (line[i] === "#") break;
         if (line[i] === "'" || line[i] === '"') {
           const q = line[i++];
           let start = i;
-          while (i < n && line[i] !== q) i++;
+          while (i < n) {
+            if (line[i] === q && (i + 1 >= n || /\s/.test(line[i + 1]))) break;
+            i++;
+          }
           tokens.push(line.slice(start, i));
-          i++;
+          if (i < n && line[i] === q) i++;
         } else {
           let start = i;
           while (i < n && !/\s/.test(line[i])) i++;
@@ -2436,15 +2465,21 @@
       const lines = text.split(/\r?\n/);
 
       if (ext.endsWith(".cif") || ext.endsWith(".mmcif") || text.includes("_atom_site.")) {
-        let inLoop = false, headers = [];
-        let inExptlLoop = false, exptlHeaders = [];
+        let inLoop = false, headers = [], atomRowBuf = [];
+        let inExptlLoop = false, exptlHeaders = [], justSawLoop = false;
         let expectExptlMethod = false, inExptlSemi = false, exptlSemiBuf = [];
         let firstModelNum = null;
         for (const rawLine of lines) {
           const s = rawLine.trim();
           if (!s || s.startsWith("#")) {
-            if (inLoop && atoms.length > 0) inLoop = false;
+            if (inLoop && atoms.length > 0) { inLoop = false; atomRowBuf = []; }
             if (inExptlLoop) inExptlLoop = false;
+            continue;
+          }
+          if (s.toLowerCase().startsWith("data_")) {
+            if (atoms.length > 0) break;
+            inLoop = false; headers = []; atomRowBuf = [];
+            inExptlLoop = false; exptlHeaders = []; justSawLoop = false; expectExptlMethod = false;
             continue;
           }
           if (inExptlSemi) {
@@ -2461,10 +2496,15 @@
             continue;
           }
           if (s.startsWith("_exptl.method") && s.split(/\s+/)[0] === "_exptl.method") {
-            const exParts = s.split(/\s+/);
-            const exVal = exParts.slice(1).join(" ").replace(/^['"]|['"]$/g, "");
-            if (exVal && exVal !== "?" && exVal !== ".") { meta.method = exVal; continue; }
-            if (exParts.length === 1 && !inExptlLoop) { expectExptlMethod = true; continue; }
+            const exLineToks = tokenizeCIFLine(s);
+            const exVal = exLineToks.length >= 2 ? exLineToks[1].replace(/^['"]|['"]$/g, "") : "";
+            if (exVal && exVal !== "?" && exVal !== ".") { meta.method = exVal; justSawLoop = false; continue; }
+            if (exLineToks.length === 1) {
+              if (justSawLoop || inExptlLoop) {
+                inExptlLoop = true; justSawLoop = false; exptlHeaders.push("method"); continue;
+              }
+              expectExptlMethod = true; continue;
+            }
           }
           if (expectExptlMethod) {
             expectExptlMethod = false;
@@ -2473,21 +2513,22 @@
               exptlSemiBuf = firstChunk ? [firstChunk] : [];
               inExptlSemi = true;
               continue;
-            } else if (!s.startsWith("_") && !s.startsWith("data_") && s !== "loop_") {
-              const mVal = s.replace(/^['"\s]+|['"\s]+$/g, "");
+            } else if (!s.startsWith("_") && !s.toLowerCase().startsWith("data_") && s !== "loop_") {
+              const exValToks = tokenizeCIFLine(s);
+              const mVal = exValToks.length ? exValToks[0].replace(/^['"\s]+|['"\s]+$/g, "") : "";
               if (mVal && mVal !== "?" && mVal !== ".") meta.method = mVal;
               continue;
             }
           }
           if (s.startsWith("_ma_qa_metric")) meta.has_qa_header = "TRUE";
-          if (s === "loop_") { inLoop = false; headers = []; inExptlLoop = false; exptlHeaders = []; continue; }
-          if (s.startsWith("_exptl.") && s.split(/\s+/).length === 1) {
-            inExptlLoop = true;
+          if (s === "loop_") { inLoop = false; headers = []; atomRowBuf = []; inExptlLoop = false; exptlHeaders = []; justSawLoop = true; continue; }
+          if (s.startsWith("_exptl.") && tokenizeCIFLine(s).length === 1) {
+            inExptlLoop = true; justSawLoop = false;
             exptlHeaders.push(s.split(".")[1].trim());
             continue;
           }
           if (inExptlLoop && exptlHeaders.length > 0) {
-            if (s.startsWith("_") || s.startsWith("data_")) { inExptlLoop = false; }
+            if (s.startsWith("_") || s.toLowerCase().startsWith("data_")) { inExptlLoop = false; }
             else {
               if (s.startsWith(";") && exptlHeaders.length === 1 && exptlHeaders[0] === "method") {
                 const firstChunk = s.slice(1).trim();
@@ -2509,48 +2550,55 @@
             }
           }
           if (s.startsWith("_atom_site.")) {
-            inLoop = true;
+            inLoop = true; justSawLoop = false; atomRowBuf = [];
             headers.push(s.split(".")[1].trim());
             continue;
           }
+          justSawLoop = false;
           if (inLoop && headers.length > 0) {
-            if (s.startsWith("_")) { inLoop = false; continue; }
+            if (s.startsWith("_")) { inLoop = false; atomRowBuf = []; continue; }
             const toks = tokenizeCIFLine(s);
-            if (toks.length !== headers.length) continue;
-            const row = {};
-            for (let k = 0; k < headers.length; k++) row[headers[k]] = toks[k];
-            const group = row["group_PDB"] || "ATOM";
-            const cifPick = (k1, k2, def) => {
-              const v1 = row[k1];
-              if (v1 && v1 !== "." && v1 !== "?") return v1;
-              const v2 = row[k2];
-              if (v2 && v2 !== "." && v2 !== "?") return v2;
-              return def;
-            };
-            const resName = cifPick("label_comp_id", "auth_comp_id", "UNK").toUpperCase();
-            if (CRYSTAL_BUFFER_JUNK.has(resName)) continue;
-            let alt = row["label_alt_id"] || ".";
-            if (alt === "." || alt === "?") alt = "";
-            const modelNum = row["pdbx_PDB_model_num"] || "1";
-            if (modelNum !== "." && modelNum !== "?") {
-              if (firstModelNum === null) firstModelNum = modelNum;
-              else if (modelNum !== firstModelNum) continue;
+            if (!toks.length) continue;
+            atomRowBuf.push(...toks);
+            if (atomRowBuf.length < headers.length) continue;
+            while (atomRowBuf.length >= headers.length) {
+              const rowToks = atomRowBuf.slice(0, headers.length);
+              atomRowBuf = atomRowBuf.slice(headers.length);
+              const row = {};
+              for (let k = 0; k < headers.length; k++) row[headers[k]] = rowToks[k];
+              const group = row["group_PDB"] || "ATOM";
+              const cifPick = (k1, k2, def) => {
+                const v1 = row[k1];
+                if (v1 && v1 !== "." && v1 !== "?") return v1;
+                const v2 = row[k2];
+                if (v2 && v2 !== "." && v2 !== "?") return v2;
+                return def;
+              };
+              const resName = cifPick("label_comp_id", "auth_comp_id", "UNK").toUpperCase();
+              if (CRYSTAL_BUFFER_JUNK.has(resName)) continue;
+              let alt = row["label_alt_id"] || ".";
+              if (alt === "." || alt === "?") alt = "";
+              const modelNum = row["pdbx_PDB_model_num"] || "1";
+              if (modelNum !== "." && modelNum !== "?") {
+                if (firstModelNum === null) firstModelNum = modelNum;
+                else if (modelNum !== firstModelNum) continue;
+              }
+              let name = cifPick("label_atom_id", "auth_atom_id", "CA").trim();
+              if (name.length >= 2 && name[0] === name[name.length-1] && (name[0] === "'" || name[0] === '"')) name = name.slice(1, -1);
+              if (resName === "GLY" && name === "CB") continue;
+              const chainId = cifPick("auth_asym_id", "label_asym_id", "A");
+              const rSeqStr = cifPick("auth_seq_id", "label_seq_id", "1");
+              const parsedSeqC = (rSeqStr !== "." && rSeqStr !== "?") ? parseInt(rSeqStr, 10) : 1;
+              const resSeq = Number.isNaN(parsedSeqC) ? 1 : parsedSeqC;
+              let ins = row["pdbx_PDB_ins_code"] || "";
+              if (ins === "." || ins === "?") ins = "";
+              const x = parseFloat(row["Cartn_x"]), y = parseFloat(row["Cartn_y"]), z = parseFloat(row["Cartn_z"]);
+              const occ = (row["occupancy"] && row["occupancy"] !== "." && row["occupancy"] !== "?") ? parseFloat(row["occupancy"]) : 1.0;
+              const bfac = (row["B_iso_or_equiv"] && row["B_iso_or_equiv"] !== "." && row["B_iso_or_equiv"] !== "?") ? parseFloat(row["B_iso_or_equiv"]) : 0.0;
+              const element = inferElement(name, row["type_symbol"] || "", resName);
+              if (element === "H" || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+              atoms.push({ serial: parseAtomSerialJS(row["id"], atoms.length + 1), name, altLoc: alt, resName, chainId, resSeq, ins, x, y, z, occ: Number.isFinite(occ) ? occ : 1.0, bfac: Number.isFinite(bfac) ? bfac : 0.0, element, isHet: group==="HETATM" });
             }
-            let name = cifPick("label_atom_id", "auth_atom_id", "CA").trim();
-            if (name.length >= 2 && name[0] === name[name.length-1] && (name[0] === "'" || name[0] === '"')) name = name.slice(1, -1);
-            if (resName === "GLY" && name === "CB") continue;
-            const chainId = cifPick("auth_asym_id", "label_asym_id", "A");
-            const rSeqStr = cifPick("auth_seq_id", "label_seq_id", "1");
-            const parsedSeqC = (rSeqStr !== "." && rSeqStr !== "?") ? parseInt(rSeqStr, 10) : 1;
-            const resSeq = Number.isNaN(parsedSeqC) ? 1 : parsedSeqC;
-            let ins = row["pdbx_PDB_ins_code"] || "";
-            if (ins === "." || ins === "?") ins = "";
-            const x = parseFloat(row["Cartn_x"]), y = parseFloat(row["Cartn_y"]), z = parseFloat(row["Cartn_z"]);
-            const occ = (row["occupancy"] && row["occupancy"] !== "." && row["occupancy"] !== "?") ? parseFloat(row["occupancy"]) : 1.0;
-            const bfac = (row["B_iso_or_equiv"] && row["B_iso_or_equiv"] !== "." && row["B_iso_or_equiv"] !== "?") ? parseFloat(row["B_iso_or_equiv"]) : 0.0;
-            const element = inferElement(name, row["type_symbol"] || "", resName);
-            if (element === "H" || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
-            atoms.push({ serial: parseInt(row["id"]||"0",10), name, altLoc: alt, resName, chainId, resSeq, ins, x, y, z, occ: Number.isFinite(occ) ? occ : 1.0, bfac: Number.isFinite(bfac) ? bfac : 0.0, element, isHet: group==="HETATM" });
           }
         }
       } else {
@@ -2573,13 +2621,13 @@
             const bfac = parseFloat(line.slice(60,66).trim() || "0.0");
             const element = inferElement(name, line.length >= 78 ? line.slice(76,78) : "", resName);
             if (element === "H" || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
-            atoms.push({ serial: parseInt(line.slice(6,11).trim()||"0",10), name, altLoc: alt, resName, chainId, resSeq, ins, x, y, z, occ: Number.isFinite(occ) ? occ : 1.0, bfac: Number.isFinite(bfac) ? bfac : 0.0, element, isHet: line.startsWith("HETATM") });
+            atoms.push({ serial: parseAtomSerialJS(line.slice(6,11), atoms.length + 1), name, altLoc: alt, resName, chainId, resSeq, ins, x, y, z, occ: Number.isFinite(occ) ? occ : 1.0, bfac: Number.isFinite(bfac) ? bfac : 0.0, element, isHet: line.startsWith("HETATM") });
           }
         }
       }
       if (atoms.some(a => a.chainId === "")) {
         const usedChains = new Set(atoms.filter(a => a.chainId).map(a => a.chainId));
-        const blankChain = usedChains.has("A") ? "_" : "A";
+        const blankChain = pickBlankChainIdJS(usedChains);
         for (const a of atoms) { if (a.chainId === "") a.chainId = blankChain; }
       }
       return { atoms: deduplicateAltlocsJS(atoms), meta };
@@ -2918,13 +2966,22 @@
         const cChar = remap[r.chainId];
         const rName = (["SEP","TPO","PTR","MSE"].includes(r.resName) ? r.resName : r.canonicalName).slice(0,3).padEnd(3, " ");
         const rSeq = String(clamp(r.resSeq, -999, 9999)).padStart(4, " ");
+        const insCh = (r.ins || r.insCode || " ").slice(0, 1) || " ";
+        const fmtCoord8 = (v) => {
+          const nv = Number.isFinite(v) ? v : 0.0;
+          if (nv >= -999.999 && nv <= 9999.999) return nv.toFixed(3).padStart(8, " ");
+          if (nv >= -9999.99 && nv <= 99999.99) return nv.toFixed(2).padStart(8, " ");
+          if (nv >= -99999.9 && nv <= 999999.9) return nv.toFixed(1).padStart(8, " ");
+          return clamp(nv, -9999999, 99999999).toFixed(0).padStart(8, " ");
+        };
         for (const a of r.atoms) {
           if (rName === "GLY" && a.name === "CB") continue;
           const aName = a.name.length < 4 ? ` ${a.name.padEnd(3," ")}` : a.name.slice(0,4);
-          const x = a.x.toFixed(3).padStart(8," "), y = a.y.toFixed(3).padStart(8," "), z = a.z.toFixed(3).padStart(8," ");
-          const occ = a.occ.toFixed(2).padStart(6," "), bf = a.bfac.toFixed(2).padStart(6," ");
+          const x = fmtCoord8(a.x), y = fmtCoord8(a.y), z = fmtCoord8(a.z);
+          const occ = clamp(Number.isFinite(a.occ) ? a.occ : 1.0, -99.99, 999.99).toFixed(2).padStart(6," ");
+          const bf = clamp(Number.isFinite(a.bfac) ? a.bfac : 0.0, -99.99, 999.99).toFixed(2).padStart(6," ");
           const el = a.element.slice(0,2).padStart(2," ");
-          lines.push(`${rec}${String(serial).padStart(5," ")} ${aName} ${rName} ${cChar}${rSeq}    ${x}${y}${z}${occ}${bf}          ${el}  `);
+          lines.push(`${rec}${String(serial).padStart(5," ")} ${aName} ${rName} ${cChar}${rSeq}${insCh}   ${x}${y}${z}${occ}${bf}          ${el}  `);
           serial = (serial + 1) % 100000;
         }
       }
@@ -3468,7 +3525,17 @@
         const eRawRna = 0.60*wSb*dKapRna + 0.65*wHbBase + 0.55*wHb2oh + 0.35*wHbBb + 0.95*wPiRna + 0.85*wCatPi + 0.10*wHp + 0.0025*wBsa;
         dgPhys = 2.10 - 16.5 * Math.tanh((0.72 * eRawRna) / 16.5) + 1.50*wClash;
       } else if (isLigandPair) {
-        const eRawLig = 0.85*wSb*dKap + 0.65*wHb + 0.55*wXb + 0.90*wPiRna + 0.80*wCatPi + 0.14*wHp + 0.0055*wBsa;
+        let wMetLigTerm = 0.0;
+        if (nMetalCoord > 0 || nMetalOuter >= 2) {
+          const ligResList = [...resA, ...resB].filter(r => r.entityType === "LIGAND");
+          const transMetSet = new Set(["ZN","FE","CU","CO","NI","MN","MO","RU","PT","AU","RH","PD","IR","OS","CR","V"]);
+          const isTransLig = ligResList.some(r => r.atoms.some(a => transMetSet.has(a.element)));
+          const kCoordLig = isTransLig ? 2.60 : 2.15;
+          const wMetChemLig = computeMetalCoordQualityJS(resA, resB, pairWeight);
+          const effWMetLig = wMetChemLig + ((nMetalCoord > 0 || nMetalOuter >= 2) ? 0.50 * Math.min(wMetalOuter, 4.0) : 0.0);
+          wMetLigTerm = kCoordLig * Math.min(effWMetLig, 6.0);
+        }
+        const eRawLig = 0.85*wSb*dKap + 0.65*wHb + 0.55*wXb + 0.90*wPiRna + 0.80*wCatPi + 0.14*wHp + 0.0055*wBsa + wMetLigTerm;
         dgPhys = 1.80 - 15.0 * Math.tanh(eRawLig / 15.0) + 1.50*wClash;
       } else if (isMetalPair) {
         const isTransMet = [...resA, ...resB].some(r => r.entityType === "ION" && ["ZN","FE","CU","CO","NI"].includes(r.canonicalName));
@@ -6292,12 +6359,13 @@
 
     function applyPointMutationsToSeq(seq, mutStr, kind, resNums=null) {
       const notes = [], warnings = [];
-      if (!mutStr || !mutStr.trim()) return { seq, notes, warnings };
-      const arr = Array.from(seq);
+      const normSeq = String(seq || "").toUpperCase();
+      if (!mutStr || !mutStr.trim()) return { seq: normSeq, notes, warnings };
+      const arr = Array.from(normSeq);
       const usePdbMap = Array.isArray(resNums) && resNums.length === arr.length;
       const toks = mutStr.split(/[,\s;]+/).map(s => s.trim().toUpperCase()).filter(Boolean);
       for (const tok of toks) {
-        const m = tok.match(/^([A-Z])(\d+)([A-Z])$/);
+        const m = tok.match(/^([A-Z])(-?\d+)([A-Z])$/);
         if (!m) { warnings.push(`Skipped unrecognized mutation '${tok}' (use e.g. F163L or G8U).`); continue; }
         const wt = m[1], reqNum = parseInt(m[2], 10), mut = m[3];
         const validAlphabet = (kind === "rna") ? "ACGU" : ((kind === "dna") ? "ACGT" : "ACDEFGHIKLMNPQRSTVWY");
@@ -6494,6 +6562,7 @@
     }
 
     function scanProteinBindingPatches(seq) {
+      seq = String(seq || "").split(/\r?\n/).filter(l => !l.trim().startsWith(">")).join("").toUpperCase().replace(/[^A-Z]/g, "");
       const n = seq.length;
       const win = Math.min(9, n);
       let bestBasic = { score: 0, start: 1, end: win, sub: "" };
@@ -6551,7 +6620,7 @@
     }
 
     function scanNucleicMotifs(seq) {
-      const s = seq.replace(/T/g, "U"), n = s.length;
+      const s = String(seq || "").split(/\r?\n/).filter(l => !l.trim().startsWith(">")).join("").toUpperCase().replace(/[^ACGTU]/g, "").replace(/T/g, "U"), n = s.length;
       const motifs = [];
       const g4Re = /G{3,}[ACGU]{1,7}G{3,}[ACGU]{1,7}G{3,}/g;
       let mG4;
@@ -6736,7 +6805,8 @@
         if (a.el === "F") fluorines++;
         if ((a.el === "N" || a.el === "O") && a.charge <= 0) hba++;
         if ((a.el === "N" || a.el === "O") && a.hCount > 0) hbd++;
-        if (a.charge < 0 && !["CL","BR","I","F"].includes(a.el)) anionicHint = true;
+        const isNitroOx = (a.el === "O" && a.charge < 0 && edges.some(e => g.atoms[e.to].el === "N" && g.atoms[e.to].charge > 0));
+        if (a.charge < 0 && !["CL","BR","I","F"].includes(a.el) && !isNitroOx) anionicHint = true;
         if ((a.el === "C" || a.el === "P" || a.el === "S") && edges.some(e => g.atoms[e.to].el === "O" && e.ord === 2) && edges.some(e => g.atoms[e.to].el === "O" && e.ord === 1 && (g.atoms[e.to].hCount > 0 || g.atoms[e.to].charge < 0))) {
           anionicHint = true;
         }
@@ -6789,7 +6859,9 @@
     }
 
     function scanMetalBindingSites(seq, type) {
-      seq = String(seq || "").trim().toUpperCase();
+      seq = String(seq || "").split(/\r?\n/).filter(l => !l.trim().startsWith(">")).join("").trim().toUpperCase();
+      if (type === "protein") seq = seq.replace(/[^A-Z]/g, "");
+      else if (type === "rna" || type === "dna") seq = seq.replace(/[^ACGTU]/g, "");
       if (!seq) return null;
       if (type === "protein") {
         const zf = seq.match(/C.{2,4}C.{8,16}[CH].{2,5}[CH]/);
@@ -6967,9 +7039,9 @@
         const nShort = `nt ${topM.start}–${topM.end} (${topM.seq.slice(0,14)})`;
         xSiteShort = e0 === pE ? pShort : nShort;
         ySiteShort = e0 === pE ? nShort : pShort;
-        whereInteract = `<strong>${pE.name}</strong> ${surfLbl} <strong>${pShort}</strong> ↔ <strong>${nE.name}</strong> motif <strong>nt ${topM.start}–${topM.end}</strong> (${topM.type}).`;
+        whereInteract = `<strong>${escHtml(pE.name)}</strong> ${surfLbl} <strong>${escHtml(pShort)}</strong> ↔ <strong>${escHtml(nE.name)}</strong> motif <strong>nt ${topM.start}–${topM.end}</strong> (${escHtml(topM.type)}).`;
         nS.motifs.slice(0, 2).forEach((m, idx) => {
-          siteRows.push([`${pE.name}: ${pShort} [${pS.has3DSurface ? "3D Exposed" : "1D"}]`, `${nE.name}: nt ${m.start}–${m.end} (${m.type})`, "Arg/Lys phosphate salt bridges + Phe/Tyr/Trp base π-stacking", idx === 0 ? "Primary Site (#1)" : "Secondary Site (#2)"]);
+          siteRows.push([`${escHtml(pE.name)}: ${escHtml(pShort)} [${pS.has3DSurface ? "3D Exposed" : "1D"}]`, `${escHtml(nE.name)}: nt ${m.start}–${m.end} (${escHtml(m.type)})`, "Arg/Lys phosphate salt bridges + Phe/Tyr/Trp base π-stacking", idx === 0 ? "Primary Site (#1)" : "Secondary Site (#2)"]);
         });
         if (pS.basicPatches === 0) optTips.push(`Protein lacks a dense R/K patch — introducing Arg/Lys substitutions near aa ${pS.patches.bestBasic.start}–${pS.patches.bestBasic.end} strengthens RNA phosphate capture.`);
         if (pS.q72 < -4 && !hasIonZ) optTips.push(`Net negative protein charge repels ${naLbl} — add Mg²⁺/Zn²⁺ in Slot Z to test cation-bridged recognition.`);
@@ -6978,8 +7050,8 @@
         const dup = findBestDuplexSpan(e0.seq, e1.seq);
         ci = clamp(0.15 + dup.len * 0.09 + (dup.gc / Math.max(1, dup.len)) * 0.15, 0.05, 0.96);
         xSiteShort = `nt ${dup.aStart}–${dup.aEnd}`; ySiteShort = `nt ${dup.bStart}–${dup.bEnd}`;
-        whereInteract = dup.len >= 4 ? `Antiparallel base-paired duplex spanning <strong>${e0.name} nt ${dup.aStart}–${dup.aEnd} ↔ ${e1.name} nt ${dup.bStart}–${dup.bEnd}</strong> (${dup.len} continuous Watson–Crick/G·U bp, ${dup.gc} G·C pairs).` : `Only ${dup.len} contiguous complementary base pairs detected — weak direct hybridization.`;
-        siteRows.push([`${e0.name}: nt ${dup.aStart}–${dup.aEnd}`, `${e1.name}: nt ${dup.bStart}–${dup.bEnd}`, `Antiparallel Duplex (${dup.len} bp, ${dup.gc} G·C)`, dup.len >= 6 ? "Strong Hybridization" : "Weak/Partial"]);
+        whereInteract = dup.len >= 4 ? `Antiparallel base-paired duplex spanning <strong>${escHtml(e0.name)} nt ${dup.aStart}–${dup.aEnd} ↔ ${escHtml(e1.name)} nt ${dup.bStart}–${dup.bEnd}</strong> (${dup.len} continuous Watson–Crick/G·U bp, ${dup.gc} G·C pairs).` : `Only ${dup.len} contiguous complementary base pairs detected — weak direct hybridization.`;
+        siteRows.push([`${escHtml(e0.name)}: nt ${dup.aStart}–${dup.aEnd}`, `${escHtml(e1.name)}: nt ${dup.bStart}–${dup.bEnd}`, `Antiparallel Duplex (${dup.len} bp, ${dup.gc} G·C)`, dup.len >= 6 ? "Strong Hybridization" : "Weak/Partial"]);
         if (dup.len < 8) optTips.push("Extend continuous antiparallel Watson–Crick complementarity to ≥8–12 bp (especially a high-GC seed) to drive stable duplex binding.");
         if (dup.gc / Math.max(1, dup.len) < 0.45) optTips.push("Increase G·C base-pair content where biologically permitted to stabilize duplex ΔG and melting temperature.");
       } else if ((e0.type === "protein" && e1.type === "ligand") || (e1.type === "protein" && e0.type === "ligand")) {
@@ -6991,8 +7063,8 @@
         const pShort = `aa ${pS.patches.bestHydro.start}–${pS.patches.bestHydro.end} (${pS.has3DSurface ? "3D exposed pocket" : "apolar patch"})`;
         const lShort = lS.isCcd ? `CCD:${lS.code}` : `${lS.aromRings} arom ring, ${lS.hba} HBA / ${lS.hbd} HBD`;
         xSiteShort = e0 === pE ? pShort : lShort; ySiteShort = e0 === pE ? lShort : pShort;
-        whereInteract = `<strong>${lE.name}</strong> (${lS.summary}) is compatible with pocket regions on <strong>${pE.name}</strong> (candidate ${pS.has3DSurface ? "3D surface-exposed " : ""}apolar region around <strong>aa ${pS.patches.bestHydro.start}–${pS.patches.bestHydro.end}</strong>; exact 3D pocket pose requires co-folding).`;
-        siteRows.push([`${pE.name}: ${pShort}`, `${lE.name}: ${lShort}`, "Hydrophobic pocket burial + directional H-bond hinge / π-stacking", "Primary Pre-3D Match"]);
+        whereInteract = `<strong>${escHtml(lE.name)}</strong> (${escHtml(lS.summary)}) is compatible with pocket regions on <strong>${escHtml(pE.name)}</strong> (candidate ${pS.has3DSurface ? "3D surface-exposed " : ""}apolar region around <strong>aa ${pS.patches.bestHydro.start}–${pS.patches.bestHydro.end}</strong>; exact 3D pocket pose requires co-folding).`;
+        siteRows.push([`${escHtml(pE.name)}: ${escHtml(pShort)}`, `${escHtml(lE.name)}: ${escHtml(lShort)}`, "Hydrophobic pocket burial + directional H-bond hinge / π-stacking", "Primary Pre-3D Match"]);
         if (polarTot < 3) optTips.push("Add H-bond donor/acceptor motifs (e.g., amide/aminopyrimidine) to anchor the ligand specifically inside the protein pocket.");
         if ((lS.heavyHalogens || 0) === 0) optTips.push("Test a Cl or Br halogen-bond donor or lipophilic substituent to increase pocket burial and residence time.");
         if (lS.anionicHint && pS.q72 < -5 && !hasIonZ) optTips.push("Anionic ligand paired with acidic protein — add Mg²⁺/Mn²⁺/Zn²⁺ in Slot Z if this is a kinase/metalloenzyme site.");
@@ -7027,12 +7099,12 @@
           const iLbl = ionLabel(ionE.seq);
           const isAn = ANIONS.has(ionE.seq.toUpperCase());
           const ionTag = isAn ? `${iLbl} anion binding site` : `${iLbl} coordination shell`;
-          const otherTag = otherE.type === "ligand" ? `${otherE.name} chelating O/N/S group` : (otherE.type === "protein" ? `${otherE.name} ${isAn ? "basic Arg/Lys/backbone NH pocket" : "Cys/His/Asp/Glu motif"}` : `${otherE.name} phosphate/base O/N`);
+          const otherTag = otherE.type === "ligand" ? `${escHtml(otherE.name)} chelating O/N/S group` : (otherE.type === "protein" ? `${escHtml(otherE.name)} ${isAn ? "basic Arg/Lys/backbone NH pocket" : "Cys/His/Asp/Glu motif"}` : `${escHtml(otherE.name)} phosphate/base O/N`);
           xSiteShort = ionIsX ? ionTag : otherTag;
           ySiteShort = ionIsX ? otherTag : ionTag;
           whereInteract = isAn
-            ? `<strong>${iLbl}</strong> binds electropositive pockets or backbone amide NH donors on <strong>${otherE.name}</strong>.`
-            : `<strong>${iLbl}</strong> coordinates electronegative O/N/S donor atoms on <strong>${otherE.name}</strong> (verify exact tetrahedral/octahedral geometry in 3D).`;
+            ? `<strong>${escHtml(iLbl)}</strong> binds electropositive pockets or backbone amide NH donors on <strong>${escHtml(otherE.name)}</strong>.`
+            : `<strong>${escHtml(iLbl)}</strong> coordinates electronegative O/N/S donor atoms on <strong>${escHtml(otherE.name)}</strong> (verify exact tetrahedral/octahedral geometry in 3D).`;
           siteRows.push(ionIsX
             ? [ionTag, otherTag, isAn ? "Anion electrostatic / H-bond coordination" : "Inner-sphere metal coordination (HSAB donor match)", isAn ? "Anion-Binding Motif" : "Metal-Binding Motif"]
             : [otherTag, ionTag, isAn ? "Anion electrostatic / H-bond coordination" : "Inner-sphere metal coordination (HSAB donor match)", isAn ? "Anion-Binding Motif" : "Metal-Binding Motif"]);
@@ -7046,18 +7118,18 @@
         ySiteShort = `${src1}: apolar ${s1.patches.bestHydro.start}–${s1.patches.bestHydro.end}`;
         const nearNeutral = Math.abs(s0.q72) < 0.5 || Math.abs(s1.q72) < 0.5;
         const chargeNote = nearNeutral
-          ? `Near-neutral global net charge on at least one partner at pH 7.2 (${e0.name}: ${s0.q72>=0?"+":""}${s0.q72.toFixed(1)}, ${e1.name}: ${s1.q72>=0?"+":""}${s1.q72.toFixed(1)}).`
+          ? `Near-neutral global net charge on at least one partner at pH 7.2 (${escHtml(e0.name)}: ${s0.q72>=0?"+":""}${s0.q72.toFixed(1)}, ${escHtml(e1.name)}: ${s1.q72>=0?"+":""}${s1.q72.toFixed(1)}).`
           : (prod < 0
-            ? `Opposite global net charges at pH 7.2 (${e0.name}: ${s0.q72>=0?"+":""}${s0.q72.toFixed(1)}, ${e1.name}: ${s1.q72>=0?"+":""}${s1.q72.toFixed(1)}).`
-            : `Same-sign global net charge at pH 7.2 (${e0.name}: ${s0.q72>=0?"+":""}${s0.q72.toFixed(1)}, ${e1.name}: ${s1.q72>=0?"+":""}${s1.q72.toFixed(1)}) — common in multi-domain eukaryotic proteins with acidic IDRs (e.g., MDM2–p53) and does NOT rule out local hydrophobic-cleft or domain-mediated binding.`);
+            ? `Opposite global net charges at pH 7.2 (${escHtml(e0.name)}: ${s0.q72>=0?"+":""}${s0.q72.toFixed(1)}, ${escHtml(e1.name)}: ${s1.q72>=0?"+":""}${s1.q72.toFixed(1)}).`
+            : `Same-sign global net charge at pH 7.2 (${escHtml(e0.name)}: ${s0.q72>=0?"+":""}${s0.q72.toFixed(1)}, ${escHtml(e1.name)}: ${s1.q72>=0?"+":""}${s1.q72.toFixed(1)}) — common in multi-domain eukaryotic proteins with acidic IDRs (e.g., MDM2–p53) and does NOT rule out local hydrophobic-cleft or domain-mediated binding.`);
         whereInteract = `<strong>1D/Surface Descriptor Summary (Not a 3D Binding-Site Prediction):</strong> ${chargeNote} 1D hydrophobic windows often sit inside buried protein cores unless filtered by a 3D structure. Run Stage 2 co-folding below to identify the true 3D interface.`;
-        siteRows.push([`${e0.name}: ${src0} hydrophobic peak (aa ${s0.patches.bestHydro.start}–${s0.patches.bestHydro.end})`, `${e1.name}: ${src1} hydrophobic peak (aa ${s1.patches.bestHydro.start}–${s1.patches.bestHydro.end})`, "Sequence hydrophobic regions (confirm surface exposure in 3D)", "1D Feature Only"]);
-        siteRows.push([`${e0.name}: local basic aa ${s0.patches.bestBasic.start}–${s0.patches.bestBasic.end} / acidic aa ${s0.patches.bestAcid.start}–${s0.patches.bestAcid.end}`, `${e1.name}: local basic aa ${s1.patches.bestBasic.start}–${s1.patches.bestBasic.end} / acidic aa ${s1.patches.bestAcid.start}–${s1.patches.bestAcid.end}`, "Local charge patches (multi-domain electrostatics)", "1D Feature Only"]);
+        siteRows.push([`${escHtml(e0.name)}: ${src0} hydrophobic peak (aa ${s0.patches.bestHydro.start}–${s0.patches.bestHydro.end})`, `${escHtml(e1.name)}: ${src1} hydrophobic peak (aa ${s1.patches.bestHydro.start}–${s1.patches.bestHydro.end})`, "Sequence hydrophobic regions (confirm surface exposure in 3D)", "1D Feature Only"]);
+        siteRows.push([`${escHtml(e0.name)}: local basic aa ${s0.patches.bestBasic.start}–${s0.patches.bestBasic.end} / acidic aa ${s0.patches.bestAcid.start}–${s0.patches.bestAcid.end}`, `${escHtml(e1.name)}: local basic aa ${s1.patches.bestBasic.start}–${s1.patches.bestBasic.end} / acidic aa ${s1.patches.bestAcid.start}–${s1.patches.bestAcid.end}`, "Local charge patches (multi-domain electrostatics)", "1D Feature Only"]);
         optTips.push("Do not judge protein–protein binding from 1D sequence charge alone. Co-fold these full-length sequences (or interacting domains) in AlphaFold 3 Server or Boltz-1/2 below, then drop the resulting .zip/.cif into Tab 1 for verified 3D ΔG, Kd, UIS, and Hotspot mutagenesis targets.");
       } else {
-        ci = 0.50; xSiteShort = e0.name; ySiteShort = e1.name;
-        whereInteract = `Multi-modal pair (${e0.name} + ${e1.name}) configured for 3D co-folding.`;
-        siteRows.push([e0.name, e1.name, "Direct non-covalent / stacking / H-bond association", "Co-Fold Recommended"]);
+        ci = 0.50; xSiteShort = escHtml(e0.name); ySiteShort = escHtml(e1.name);
+        whereInteract = `Multi-modal pair (${escHtml(e0.name)} + ${escHtml(e1.name)}) configured for 3D co-folding.`;
+        siteRows.push([escHtml(e0.name), escHtml(e1.name), "Direct non-covalent / stacking / H-bond association", "Co-Fold Recommended"]);
         optTips.push("Run Boltz-1/2 or Chai-1 3D co-folding below and drop the output .cif into Tab 1 for exact atomic scoring.");
       }
 
@@ -7175,11 +7247,12 @@
         `echo "Done! Drop ./boltz_${jobName}/predictions/${jobName}_boltz/*.cif + confidence JSONs into UniPPI-OWL Tab 1."`
       ].join("\n");
 
+      const safeJobName = jobName.replace(/[^A-Za-z0-9_.-]/g, "_") || "unippi_job";
       const colabCell = [
         "!pip install -q boltz",
-        `with open("${jobName}_boltz.yaml", "w") as f:\n    f.write("""${boltzYaml}""")`,
-        `!boltz predict ${jobName}_boltz.yaml --use_msa_server --diffusion_samples 5 --out_dir ./boltz_${jobName}`,
-        `!zip -r ${jobName}_cofold_results.zip ./boltz_${jobName}/predictions/${jobName}_boltz/`
+        `with open(${JSON.stringify(safeJobName + "_boltz.yaml")}, "w") as f:\n    f.write(${JSON.stringify(boltzYaml)})`,
+        `!boltz predict ${safeJobName}_boltz.yaml --use_msa_server --diffusion_samples 5 --out_dir ./boltz_${safeJobName}`,
+        `!zip -r ${safeJobName}_cofold_results.zip ./boltz_${safeJobName}/predictions/${safeJobName}_boltz/`
       ].join("\n");
 
       LAST_STUDIO_JOBS = { jobName, af3: af3Json, boltz: boltzYaml, chai: chaiFasta, colab: colabSh, colabCell, hasCustomSmiles: hasUnsupportedAf3Lig };

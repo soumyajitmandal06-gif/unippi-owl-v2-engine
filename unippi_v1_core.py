@@ -127,10 +127,10 @@ CRYSTAL_BUFFER_JUNK = {
     "NH4", "CAC", "IMD", "EPE", "HEP", "TAR", "TLA", "SUC", "MLI",
     "STE", "OLC", "OLA", "OLB", "PLM", "MYR", "LMT", "DMU", "BOG", "BNG",
     "NGZ", "OGG", "C8E", "C10", "LDA", "LDAO", "SDS", "F09",
-    "AZI", "BCT", "C12", "CHA", "CHL", "CLR", "CO3", "CPS", "DDM", "DMP",
+    "AZI", "BCT", "C12", "CHA", "CLR", "CO3", "CPS", "DDM", "DMP",
     "DOP", "DPP", "FOS", "NG", "NP4", "OG", "POP", "SCN", "TWE", "TX1"
 }
-METAL_CLUSTERS = {"SF4", "F4S", "FES", "F3S", "FS4", "CLF", "CFM", "MOS", "OEX"}
+METAL_CLUSTERS = {"SF4", "F4S", "FES", "F3S", "FS4", "CLF", "CFM", "MOS", "OEX", "OEC", "CUB", "CUA"}
 CATALYTIC_METALS = {
     "MG", "ZN", "MN", "CA", "FE", "CU", "CO", "NI",
     "CD", "PT", "AU", "HG", "GD", "RU", "OS", "IR", "PD", "RH", "W", "MO", "V",
@@ -359,6 +359,27 @@ def is_plausible_interchain_covalent_pair(ra: Residue, atom_a: Atom, rb: Residue
         return True
     return False
 
+def _parse_atom_serial(raw_str: str, fallback: int = 0) -> int:
+    s = (raw_str or "").strip()
+    if not s or s in (".", "?"):
+        return fallback
+    try:
+        return int(s)
+    except ValueError:
+        pass
+    try:
+        return int(s, 36)
+    except ValueError:
+        return fallback
+
+
+def _pick_blank_chain_id(used_chains: Set[str]) -> str:
+    for cand in ("A", "_", *"ZYXWVUTSRQPONMLKJIHGFEDCB", *"0123456789", *"abcdefghijklmnopqrstuvwxyz"):
+        if cand not in used_chains:
+            return cand
+    return "_0"
+
+
 def parse_pdb_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
     atoms: List[Atom] = []
     meta = {"method": "UNKNOWN", "has_qa_header": "FALSE"}
@@ -377,7 +398,7 @@ def parse_pdb_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                     continue
                 alt_loc = line[16:17].strip()
                 try:
-                    serial = int(line[6:11].strip() or 0)
+                    serial = _parse_atom_serial(line[6:11], len(atoms) + 1)
                     name = line[12:16].strip()
                     if res_name == "GLY" and name == "CB":
                         continue
@@ -403,7 +424,7 @@ def parse_pdb_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                     continue
     if any(a.chain_id == "" for a in atoms):
         used_chains = {a.chain_id for a in atoms if a.chain_id}
-        blank_chain = "_" if "A" in used_chains else "A"
+        blank_chain = _pick_blank_chain_id(used_chains)
         for a in atoms:
             if a.chain_id == "":
                 a.chain_id = blank_chain
@@ -420,6 +441,8 @@ def _tokenize_mmcif_line(line: str) -> List[str]:
         if i >= n:
             break
         ch = line[i]
+        if ch == "#":
+            break
         if ch in ("'", '"'):
             q = ch
             i += 1
@@ -447,8 +470,10 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
 
     in_atom_loop = False
     atom_headers: List[str] = []
+    atom_row_buf: List[str] = []
     in_exptl_loop = False
     exptl_headers: List[str] = []
+    just_saw_loop = False
     expect_exptl_method = False
     in_exptl_semi = False
     exptl_semi_buf: List[str] = []
@@ -459,8 +484,20 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
         if not s or s.startswith("#"):
             if in_atom_loop and atoms:
                 in_atom_loop = False
+                atom_row_buf = []
             if in_exptl_loop:
                 in_exptl_loop = False
+            continue
+        if s.lower().startswith("data_"):
+            if atoms:
+                break
+            in_atom_loop = False
+            atom_headers = []
+            atom_row_buf = []
+            in_exptl_loop = False
+            exptl_headers = []
+            just_saw_loop = False
+            expect_exptl_method = False
             continue
         if in_exptl_semi:
             if s.startswith(";"):
@@ -476,11 +513,17 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
             exptl_semi_buf.append(s)
             continue
         if s.startswith("_exptl.method") and s.split()[0] == "_exptl.method":
-            parts_ex = s.split(None, 1)
-            if len(parts_ex) == 2 and parts_ex[1].strip("'\"") not in ("?", "."):
-                meta["method"] = parts_ex[1].strip("'\"")
+            ex_line_toks = _tokenize_mmcif_line(s)
+            if len(ex_line_toks) >= 2 and ex_line_toks[1].strip("'\"") not in ("?", "."):
+                meta["method"] = ex_line_toks[1].strip("'\"")
+                just_saw_loop = False
                 continue
-            if len(parts_ex) == 1 and not in_exptl_loop:
+            if len(ex_line_toks) == 1:
+                if just_saw_loop or in_exptl_loop:
+                    in_exptl_loop = True
+                    just_saw_loop = False
+                    exptl_headers.append("method")
+                    continue
                 expect_exptl_method = True
                 continue
         if expect_exptl_method:
@@ -490,8 +533,9 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                 exptl_semi_buf = [first_chunk] if first_chunk else []
                 in_exptl_semi = True
                 continue
-            elif not s.startswith("_") and not s.startswith("data_") and s != "loop_":
-                m_val = s.strip("'\" ")
+            elif not s.startswith("_") and not s.lower().startswith("data_") and s != "loop_":
+                ex_val_toks = _tokenize_mmcif_line(s)
+                m_val = ex_val_toks[0].strip("'\" ") if ex_val_toks else ""
                 if m_val and m_val not in ("?", "."):
                     meta["method"] = m_val
                 continue
@@ -500,15 +544,18 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
         if s == "loop_":
             in_atom_loop = False
             atom_headers = []
+            atom_row_buf = []
             in_exptl_loop = False
             exptl_headers = []
+            just_saw_loop = True
             continue
-        if s.startswith("_exptl.") and len(s.split()) == 1:
+        if s.startswith("_exptl.") and len(_tokenize_mmcif_line(s)) == 1:
             in_exptl_loop = True
+            just_saw_loop = False
             exptl_headers.append(s.split(".", 1)[1].strip())
             continue
         if in_exptl_loop and exptl_headers:
-            if s.startswith("_") or s.startswith("data_"):
+            if s.startswith("_") or s.lower().startswith("data_"):
                 in_exptl_loop = False
             else:
                 if s.startswith(";") and len(exptl_headers) == 1 and exptl_headers[0] == "method":
@@ -528,70 +575,80 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                 continue
         if s.startswith("_atom_site."):
             in_atom_loop = True
+            just_saw_loop = False
+            atom_row_buf = []
             atom_headers.append(s.split(".")[1].strip())
             continue
+        just_saw_loop = False
         if in_atom_loop and atom_headers:
             if s.startswith("_"):
                 in_atom_loop = False
+                atom_row_buf = []
                 continue
             tokens = _tokenize_mmcif_line(s)
-            if len(tokens) != len(atom_headers):
+            if not tokens:
                 continue
-            row = dict(zip(atom_headers, tokens))
-            group_pdb = row.get("group_PDB", "ATOM")
-            is_het = (group_pdb == "HETATM")
-            def _cif_pick(k1: str, k2: str, default: str) -> str:
-                v1 = row.get(k1, "")
-                if v1 and v1 not in (".", "?"):
-                    return v1
-                v2 = row.get(k2, "")
-                if v2 and v2 not in (".", "?"):
-                    return v2
-                return default
-            res_name = _cif_pick("label_comp_id", "auth_comp_id", "UNK").upper()
-            if res_name in CRYSTAL_BUFFER_JUNK:
+            atom_row_buf.extend(tokens)
+            if len(atom_row_buf) < len(atom_headers):
                 continue
-            alt_loc = row.get("label_alt_id", ".")
-            if alt_loc in (".", "?"):
-                alt_loc = ""
-            model_num = row.get("pdbx_PDB_model_num", "1")
-            if model_num not in (".", "?"):
-                if first_model_num is None:
-                    first_model_num = model_num
-                elif model_num != first_model_num:
+            while len(atom_row_buf) >= len(atom_headers):
+                row_tokens = atom_row_buf[:len(atom_headers)]
+                atom_row_buf = atom_row_buf[len(atom_headers):]
+                row = dict(zip(atom_headers, row_tokens))
+                group_pdb = row.get("group_PDB", "ATOM")
+                is_het = (group_pdb == "HETATM")
+                def _cif_pick(k1: str, k2: str, default: str) -> str:
+                    v1 = row.get(k1, "")
+                    if v1 and v1 not in (".", "?"):
+                        return v1
+                    v2 = row.get(k2, "")
+                    if v2 and v2 not in (".", "?"):
+                        return v2
+                    return default
+                res_name = _cif_pick("label_comp_id", "auth_comp_id", "UNK").upper()
+                if res_name in CRYSTAL_BUFFER_JUNK:
                     continue
-            try:
-                serial = int(row.get("id", "0"))
-                name = _cif_pick("label_atom_id", "auth_atom_id", "CA").strip()
-                if len(name) >= 2 and name[0] == name[-1] and name[0] in ("'", '"'):
-                    name = name[1:-1]
-                if res_name == "GLY" and name == "CB":
+                alt_loc = row.get("label_alt_id", ".")
+                if alt_loc in (".", "?"):
+                    alt_loc = ""
+                model_num = row.get("pdbx_PDB_model_num", "1")
+                if model_num not in (".", "?"):
+                    if first_model_num is None:
+                        first_model_num = model_num
+                    elif model_num != first_model_num:
+                        continue
+                try:
+                    serial = _parse_atom_serial(row.get("id", "0"), len(atoms) + 1)
+                    name = _cif_pick("label_atom_id", "auth_atom_id", "CA").strip()
+                    if len(name) >= 2 and name[0] == name[-1] and name[0] in ("'", '"'):
+                        name = name[1:-1]
+                    if res_name == "GLY" and name == "CB":
+                        continue
+                    chain_id = _cif_pick("auth_asym_id", "label_asym_id", "A")
+                    res_seq_str = _cif_pick("auth_seq_id", "label_seq_id", "1")
+                    res_seq = int(res_seq_str) if res_seq_str not in (".", "?") else 1
+                    ins_code = row.get("pdbx_PDB_ins_code", "")
+                    if ins_code in (".", "?"):
+                        ins_code = ""
+                    x = float(row["Cartn_x"])
+                    y = float(row["Cartn_y"])
+                    z = float(row["Cartn_z"])
+                    if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                        continue
+                    occ_str = row.get("occupancy", "1.0")
+                    occ = _safe_float_core(occ_str, 1.0) if occ_str not in (".", "?") else 1.0
+                    bfac_str = row.get("B_iso_or_equiv", "0.0")
+                    bfac = _safe_float_core(bfac_str, 0.0) if bfac_str not in (".", "?") else 0.0
+                    raw_el = row.get("type_symbol", "")
+                    element = infer_element(name, raw_el, res_name)
+                    if element == "H":
+                        continue
+                    atoms.append(Atom(
+                        serial, name, alt_loc, res_name, chain_id, res_seq,
+                        ins_code, x, y, z, occ, bfac, element, is_het
+                    ))
+                except (ValueError, KeyError):
                     continue
-                chain_id = _cif_pick("auth_asym_id", "label_asym_id", "A")
-                res_seq_str = _cif_pick("auth_seq_id", "label_seq_id", "1")
-                res_seq = int(res_seq_str) if res_seq_str not in (".", "?") else 1
-                ins_code = row.get("pdbx_PDB_ins_code", "")
-                if ins_code in (".", "?"):
-                    ins_code = ""
-                x = float(row["Cartn_x"])
-                y = float(row["Cartn_y"])
-                z = float(row["Cartn_z"])
-                if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
-                    continue
-                occ_str = row.get("occupancy", "1.0")
-                occ = _safe_float_core(occ_str, 1.0) if occ_str not in (".", "?") else 1.0
-                bfac_str = row.get("B_iso_or_equiv", "0.0")
-                bfac = _safe_float_core(bfac_str, 0.0) if bfac_str not in (".", "?") else 0.0
-                raw_el = row.get("type_symbol", "")
-                element = infer_element(name, raw_el, res_name)
-                if element == "H":
-                    continue
-                atoms.append(Atom(
-                    serial, name, alt_loc, res_name, chain_id, res_seq,
-                    ins_code, x, y, z, occ, bfac, element, is_het
-                ))
-            except (ValueError, KeyError):
-                continue
 
     return deduplicate_altlocs(atoms), meta
 
@@ -2291,6 +2348,14 @@ def analyze_interface_pair(
         e_eff = 16.5 * math.tanh((0.72 * e_raw) / 16.5)
         dg_phys = dg_cratic - e_eff + 1.50 * w_clash
     elif is_ligand_pair:
+        w_met_lig_term = 0.0
+        if n_metal_coord > 0 or n_metal_outer >= 2:
+            lig_res_list = [r for r in (residues_a + residues_b) if r.entity_type == "LIGAND"]
+            is_trans_lig = any(a.element in ("ZN", "FE", "CU", "CO", "NI", "MN", "MO", "RU", "PT", "AU", "RH", "PD", "IR", "OS", "CR", "V") for r in lig_res_list for a in r.atoms)
+            k_coord_lig = 2.60 if is_trans_lig else 2.15
+            w_met_chem_lig = _compute_metal_coord_quality(residues_a, residues_b, pair_weight)
+            eff_w_met_lig = w_met_chem_lig + (0.50 * min(w_metal_outer, 4.0) if (n_metal_coord > 0 or n_metal_outer >= 2) else 0.0)
+            w_met_lig_term = k_coord_lig * min(eff_w_met_lig, 6.0)
         e_raw = (
             0.85 * w_sb * debye_k
             + 0.65 * w_hb
@@ -2299,6 +2364,7 @@ def analyze_interface_pair(
             + 0.80 * w_catpi
             + 0.14 * w_hp
             + 0.0055 * w_bsa
+            + w_met_lig_term
         )
         e_eff = 15.0 * math.tanh(e_raw / 15.0)
         dg_phys = 1.80 - e_eff + 1.50 * w_clash
@@ -2993,8 +3059,8 @@ def process_structure_file(
 
     if partner_groups and ":" in partner_groups:
         g1_raw, g2_raw = partner_groups.split(":", 1)
-        g1_ids = [c.strip() for c in g1_raw.split("+") if c.strip() and c.strip() in chains]
-        g2_ids = [c.strip() for c in g2_raw.split("+") if c.strip() and c.strip() in chains]
+        g1_ids = list(dict.fromkeys(c.strip() for c in g1_raw.split("+") if c.strip() and c.strip() in chains))
+        g2_ids = list(dict.fromkeys(c.strip() for c in g2_raw.split("+") if c.strip() and c.strip() in chains))
         if g1_ids and g2_ids and not (set(g1_ids) & set(g2_ids)):
             comp_id_1 = "+".join(g1_ids)
             comp_id_2 = "+".join(g2_ids)
@@ -3342,7 +3408,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.5): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.6): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-UniPPI-OWL v2.0 CLI — Two-Tier Biophysical Auditing Engine (Tier 1 Local, v2.1.5 Hardened)
+UniPPI-OWL v2.0 CLI — Two-Tier Biophysical Auditing Engine (Tier 1 Local, v2.1.6 Hardened)
 Wraps unippi_v1_core.py and appends all 5 Tier-1 v2.0 modules:
   1. Confidence-Calibrated Alanine-Scanning Hotspots (globally ranked)
   2. Multi-Seed AF3 Ensemble Contact-Jaccard Stability
@@ -29,7 +29,7 @@ from v2_modules.biophysics_v2 import (
     compute_quad_signal_verdict,
 )
 
-MODEL_VERSION_V2 = "UniPPI-v2.1.5"
+MODEL_VERSION_V2 = "UniPPI-v2.1.6"
 
 
 def _csv_safe_cell(val):
@@ -57,7 +57,7 @@ def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 1
     if not _m.isfinite(cutoff) or cutoff <= 0.0:
         bad_params.append(f"--cutoff={cutoff} (must be > 0 A)")
     if bad_params:
-        print(f"[UniPPI-v2.1.5 ERROR] Physically invalid parameter(s): {', '.join(bad_params)}", file=sys.stderr)
+        print(f"[UniPPI-v2.1.6 ERROR] Physically invalid parameter(s): {', '.join(bad_params)}", file=sys.stderr)
         sys.exit(2)
     if not Path(input_path).exists():
         print(f"[UniPPI-v2.0 ERROR] Input path not found: {input_path}", file=sys.stderr)
@@ -65,7 +65,12 @@ def run_v2_audit(input_path: str, out_dir: str, ph: float = 7.2, salt: float = 1
     if tier2_model_path and not Path(tier2_model_path).exists():
         raise FileNotFoundError(f"Tier-2 model file not found: {tier2_model_path}")
 
-    files, tmpz = v1._collect_struct_files(input_path)
+    import zipfile as _zf
+    try:
+        files, tmpz = v1._collect_struct_files(input_path)
+    except _zf.BadZipFile as _bze:
+        print(f"[UniPPI-v2.1.6 ERROR] Invalid or corrupted ZIP archive: {input_path} ({_bze})", file=sys.stderr)
+        sys.exit(1)
     if not files:
         if tmpz:
             shutil.rmtree(tmpz, ignore_errors=True)
