@@ -319,11 +319,11 @@ def estimate_ligand_torsional_penalty(records: List[Dict[str, Any]]) -> List[Dic
         mod = str(r.get("modality") or "").upper()
         if not any(k in mod for k in ("LIGAND", "METAL", "ION", "TERNARY", "GLUE")):
             continue
-        dg_v1 = _safe_float(r.get("dG_uni_kcal"), 0.0)
-        ha = int(r.get("lig_heavy_atoms") or 0)
+        dg_v1 = _safe_opt_float(r.get("dG_uni_kcal"))
+        ha = max(0, int(r.get("lig_heavy_atoms") or 0))
         est_rot = max(0, int(round(0.22 * max(0, ha - 8)))) if ha > 20 else 0
         h_rot = round(0.10 * max(0, est_rot - 6), 2) if ha >= 50 else 0.0
-        mb = int(r.get("metal_coord_bonds") or 0)
+        mb = max(0, int(r.get("metal_coord_bonds") or 0))
         geom = "OCTAHEDRAL_LIKE" if mb >= 6 else ("TETRAHEDRAL_LIKE" if mb >= 4 else ("UNDER_COORDINATED" if mb >= 1 else "NONE"))
         out.append({
             "complex_id": r.get("complex_id"),
@@ -332,8 +332,8 @@ def estimate_ligand_torsional_penalty(records: List[Dict[str, Any]]) -> List[Dic
             "heavy_atoms": ha,
             "est_rotatable_bonds": est_rot,
             "torsional_penalty_kcal": h_rot,
-            "dG_v1_kcal": round(dg_v1, 2),
-            "dG_v2_adjusted_kcal": round(dg_v1 + h_rot, 2),
+            "dG_v1_kcal": round(dg_v1, 2) if dg_v1 is not None else None,
+            "dG_v2_adjusted_kcal": round(dg_v1 + h_rot, 2) if dg_v1 is not None else None,
             "metal_coord_bonds": mb,
             "metal_geometry_tier": geom,
         })

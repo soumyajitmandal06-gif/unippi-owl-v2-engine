@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="unippi-owl-build" content="2.1.6" />
+  <meta name="unippi-owl-build" content="2.1.7" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
@@ -2210,22 +2210,30 @@
       if (!smiles || !smiles.length) return "Empty SMILES string.";
       if (/\s/.test(smiles)) return "SMILES cannot contain whitespace.";
       if (/\(\s*\)/.test(smiles)) return "Empty branch '()' in SMILES.";
-      let paren = 0, inBr = false, atomsSeen = 0;
+      if (/\[\s*\]/.test(smiles)) return "Empty bracket '[]' in SMILES.";
+      if (smiles.startsWith(".") || smiles.endsWith(".") || smiles.includes("..")) return "Misplaced component separator '.' in SMILES.";
+      if (/^[-=#:\/\\]|[-=#:\/\\]$/.test(smiles)) return "Leading or trailing bond symbol in SMILES.";
+      let paren = 0, inBr = false, atomsSeen = 0, prevWasBond = false;
       const ringParity = {};
       let i = 0, n = smiles.length;
       while (i < n) {
         const ch = smiles[i];
         if (inBr) {
-          if (ch === "]") { inBr = false; atomsSeen++; i++; continue; }
+          if (ch === "]") { inBr = false; atomsSeen++; prevWasBond = false; i++; continue; }
           if (ch === "[") return "Nested '[' inside bracket atom.";
           if (!/[A-Za-z0-9@+\-*]/.test(ch)) return `Illegal character '${ch}' inside [...] atom.`;
           i++; continue;
         }
-        if (ch === "[") { inBr = true; i++; continue; }
+        if (ch === "[") { inBr = true; prevWasBond = false; i++; continue; }
         if (ch === "]") return "Unmatched closing ']' in SMILES.";
-        if (ch === "(") { paren++; i++; continue; }
-        if (ch === ")") { paren--; if (paren < 0) return "Unmatched closing ')' in SMILES."; i++; continue; }
-        if ("-=#:/\\.".includes(ch)) { i++; continue; }
+        if (ch === "(") { paren++; prevWasBond = false; i++; continue; }
+        if (ch === ")") { if (prevWasBond) return "Trailing bond symbol before ')' in SMILES."; paren--; if (paren < 0) return "Unmatched closing ')' in SMILES."; prevWasBond = false; i++; continue; }
+        if ("-=#:/\\".includes(ch)) {
+          if (prevWasBond) return `Consecutive bond symbols in SMILES at position ${i + 1}.`;
+          prevWasBond = true; i++; continue;
+        }
+        if (ch === ".") { prevWasBond = false; i++; continue; }
+        prevWasBond = false;
         if (ch === "%" && i + 2 < n && /[0-9]{2}/.test(smiles.slice(i + 1, i + 3))) {
           const rk = smiles.slice(i + 1, i + 3);
           ringParity[rk] = (ringParity[rk] || 0) + 1;
@@ -2587,11 +2595,23 @@
               if (name.length >= 2 && name[0] === name[name.length-1] && (name[0] === "'" || name[0] === '"')) name = name.slice(1, -1);
               if (resName === "GLY" && name === "CB") continue;
               const chainId = cifPick("auth_asym_id", "label_asym_id", "A");
-              const rSeqStr = cifPick("auth_seq_id", "label_seq_id", "1");
-              const parsedSeqC = (rSeqStr !== "." && rSeqStr !== "?") ? parseInt(rSeqStr, 10) : 1;
-              const resSeq = Number.isNaN(parsedSeqC) ? 1 : parsedSeqC;
               let ins = row["pdbx_PDB_ins_code"] || "";
               if (ins === "." || ins === "?") ins = "";
+              const rawAuthSeq = String(row["auth_seq_id"] || "").trim();
+              const rawLblSeq = String(row["label_seq_id"] || "").trim();
+              let resSeq = null;
+              if (rawAuthSeq && rawAuthSeq !== "." && rawAuthSeq !== "?") {
+                const mSeq = rawAuthSeq.match(/^(-?\d+)([A-Za-z]?)$/);
+                if (mSeq) {
+                  resSeq = parseInt(mSeq[1], 10);
+                  if (mSeq[2] && !ins) ins = mSeq[2];
+                }
+              }
+              if (resSeq === null && rawLblSeq && rawLblSeq !== "." && rawLblSeq !== "?") {
+                const mLbl = rawLblSeq.match(/^(-?\d+)$/);
+                if (mLbl) resSeq = parseInt(mLbl[1], 10);
+              }
+              if (resSeq === null || Number.isNaN(resSeq)) resSeq = 1;
               const x = parseFloat(row["Cartn_x"]), y = parseFloat(row["Cartn_y"]), z = parseFloat(row["Cartn_z"]);
               const occ = (row["occupancy"] && row["occupancy"] !== "." && row["occupancy"] !== "?") ? parseFloat(row["occupancy"]) : 1.0;
               const bfac = (row["B_iso_or_equiv"] && row["B_iso_or_equiv"] !== "." && row["B_iso_or_equiv"] !== "?") ? parseFloat(row["B_iso_or_equiv"]) : 0.0;
@@ -2995,19 +3015,21 @@
       if (!ligs.length) return "";
       const blocks = [];
       for (const lig of ligs) {
-        const n = lig.atoms.length, bonds = [];
+        const truncated = lig.atoms.length > 999;
+        const atomsOut = truncated ? lig.atoms.slice(0, 999) : lig.atoms;
+        const n = atomsOut.length, bonds = [];
         for (let i = 0; i < n; i++) {
           for (let j = i + 1; j < n; j++) {
-            const d = Math.hypot(lig.atoms[i].x-lig.atoms[j].x, lig.atoms[i].y-lig.atoms[j].y, lig.atoms[i].z-lig.atoms[j].z);
-            if (d >= 0.8 && d <= 1.95) bonds.push([i+1, j+1]);
+            const d = Math.hypot(atomsOut[i].x-atomsOut[j].x, atomsOut[i].y-atomsOut[j].y, atomsOut[i].z-atomsOut[j].z);
+            if (d >= 0.8 && d <= 1.95 && bonds.length < 999) bonds.push([i+1, j+1]);
           }
         }
         const lines = [
           `${lig.chainId}_${lig.resName}_${lig.resSeq}`,
-          "  UniPPI-OWL 3D Ligand Extractor", "",
+          truncated ? "  UniPPI-OWL 3D Ligand Extractor (V2000 capped at 999 atoms)" : "  UniPPI-OWL 3D Ligand Extractor", "",
           `${String(n).padStart(3," ")}${String(bonds.length).padStart(3," ")}  0  0  0  0  0  0  0  0999 V2000`
         ];
-        for (const a of lig.atoms) {
+        for (const a of atomsOut) {
           lines.push(`${a.x.toFixed(4).padStart(10," ")}${a.y.toFixed(4).padStart(10," ")}${a.z.toFixed(4).padStart(10," ")} ${a.element.padEnd(3," ")} 0  0  0  0  0  0  0  0  0  0  0  0`);
         }
         for (const [b1, b2] of bonds) lines.push(`${String(b1).padStart(3," ")}${String(b2).padStart(3," ")}  1  0  0  0  0`);
@@ -3562,7 +3584,7 @@
           const cInfo = resContrib.get(r.key) || { sb:0, hb:0, hp:0, pi:0, xb:0 };
           const freeS = sasaFreeAEff[r.key] !== undefined ? sasaFreeAEff[r.key] : (sasaFreeBEff[r.key] || 0);
           const fBuried = freeS > 1.0 ? Math.max(0.0, (freeS - (sasaCompEff[r.key]||0)) / freeS) : 0.0;
-          mutCatalog.push({ key: r.key, label: `${r.chainId}:${cname}${r.resSeq}${r.ins || ""}`, chainId: r.chainId, resSeq: r.resSeq, ins: r.ins || "", wtName: cname, entityType: r.entityType, cInfo, fBuried, inHel, coord: r.cbCoord });
+          mutCatalog.push({ key: r.key, label: `${r.chainId}:${cname}${r.resSeq}${r.ins || ""}`, rawLabel: `${r.chainId}:${r.resName}${r.resSeq}${r.ins || ""}`, chainId: r.chainId, resSeq: r.resSeq, ins: r.ins || "", wtName: cname, entityType: r.entityType, cInfo, fBuried, inHel, coord: r.cbCoord });
         });
       }
 
@@ -4702,13 +4724,11 @@
 
     
     function computeIpsaeJS(paeMat, idxA, idxB, paeCutoff = 10.0) {
-      if (!Array.isArray(paeMat) || !paeMat.length || !idxA.length || !idxB.length) return null;
+      if (!Array.isArray(paeMat) || !paeMat.length || !Array.isArray(idxA) || !idxA.length || !Array.isArray(idxB) || !idxB.length) return null;
       const n = paeMat.length;
-      const ia = idxA.filter(i => i >= 0 && i < n);
-      const ib = idxB.filter(j => j >= 0 && j < n);
-      if (!ia.length || !ib.length) return null;
+      if (idxA.some(i => !Number.isInteger(i) || i < 0 || i >= n) || idxB.some(j => !Number.isInteger(j) || j < 0 || j >= n)) return null;
       const dir = (src, dst) => {
-        let best = 0.0;
+        let best = 0.0, anyValid = false;
         for (const i of src) {
           const row = paeMat[i];
           if (!Array.isArray(row)) continue;
@@ -4716,7 +4736,9 @@
           for (const j of dst) {
             if (j < 0 || j >= row.length || row[j] === null || row[j] === undefined) continue;
             const v = Number(row[j]);
-            if (Number.isFinite(v) && v >= 0.0 && v < paeCutoff) vals.push(v);
+            if (!Number.isFinite(v) || v < 0.0) continue;
+            anyValid = true;
+            if (v < paeCutoff) vals.push(v);
           }
           const nv = vals.length;
           if (!nv) continue;
@@ -4726,9 +4748,12 @@
           const sc = sum / nv;
           if (sc > best) best = sc;
         }
-        return best;
+        return anyValid ? best : null;
       };
-      return Number(Math.max(0.0, Math.min(1.0, Math.max(dir(ia, ib), dir(ib, ia)))).toFixed(4));
+      const s1 = dir(idxA, idxB), s2 = dir(idxB, idxA);
+      if (s1 === null && s2 === null) return null;
+      const mx = Math.max(s1 ?? 0.0, s2 ?? 0.0);
+      return Number(Math.max(0.0, Math.min(1.0, mx)).toFixed(4));
     }
 
     function computePdockq2JS(paeMat, contactPairsIdx, plddtMap) {
@@ -5917,7 +5942,8 @@
       for (const m of r.mutCatalog) {
         const ci = m.cInfo || { sb:0, hb:0, hp:0, pi:0, xb:0 };
         const v2Map = r._v2HotspotMap || (r._v2HotspotMap = Object.fromEntries(computeAlanineHotspotsJS(r, 200).map(h => [h.residue, h.ddgConf])));
-        const ddgEst = (v2Map[m.label] !== undefined) ? v2Map[m.label] : (0.85 * ci.sb + 0.55 * ci.hb + 0.85 * ci.pi + 0.55 * (ci.xb || 0) + 0.14 * ci.hp + 1.15 * clamp(m.fBuried, 0, 1));
+        const v2Val = (m.rawLabel && v2Map[m.rawLabel] !== undefined) ? v2Map[m.rawLabel] : v2Map[m.label];
+        const ddgEst = (v2Val !== undefined) ? v2Val : (0.85 * ci.sb + 0.55 * ci.hb + 0.85 * ci.pi + 0.55 * (ci.xb || 0) + 0.14 * ci.hp + 1.15 * clamp(m.fBuried, 0, 1));
         if (ddgEst < 0.35 && m.fBuried < 0.10) continue;
         const tier = ddgEst >= 2.0 ? "CRITICAL HOTSPOT" : (ddgEst >= 1.0 ? "STRONG HOTSPOT" : "SUPPORTING");
         const mutHint = m.entityType === "NUCLEIC" ? " [nt sub]" : (m.entityType === "LIGAND" ? " [ligand]" : (m.wtName === "ALA" ? " [WT=Ala→D/G]" : (m.wtName === "GLY" ? " [WT=Gly→D/W]" : "")));
@@ -6805,8 +6831,8 @@
         if (a.el === "F") fluorines++;
         if ((a.el === "N" || a.el === "O") && a.charge <= 0) hba++;
         if ((a.el === "N" || a.el === "O") && a.hCount > 0) hbd++;
-        const isNitroOx = (a.el === "O" && a.charge < 0 && edges.some(e => g.atoms[e.to].el === "N" && g.atoms[e.to].charge > 0));
-        if (a.charge < 0 && !["CL","BR","I","F"].includes(a.el) && !isNitroOx) anionicHint = true;
+        const isNeutralDipoleAnion = ((a.el === "O" || a.el === "N") && a.charge < 0 && edges.some(e => g.atoms[e.to].el === "N" && g.atoms[e.to].charge > 0));
+        if (a.charge < 0 && !["CL","BR","I","F"].includes(a.el) && !isNeutralDipoleAnion) anionicHint = true;
         if ((a.el === "C" || a.el === "P" || a.el === "S") && edges.some(e => g.atoms[e.to].el === "O" && e.ord === 2) && edges.some(e => g.atoms[e.to].el === "O" && e.ord === 1 && (g.atoms[e.to].hCount > 0 || g.atoms[e.to].charge < 0))) {
           anionicHint = true;
         }
@@ -8101,27 +8127,47 @@
 
     function evParseAfdbCifPlddt(cifText, seqFallback = "") {
       const lines = String(cifText || "").split(/\r?\n/);
-      const cols = [];
+      let cols = [], rowBuf = [];
       let inLoop = false;
       const caPlddts = [];
       for (const raw of lines) {
         const ln = raw.trim();
-        if (ln.startsWith("_atom_site.")) {
-          inLoop = true;
-          cols.push(ln.split(".")[1]);
+        if (!ln || ln.startsWith("#")) {
+          if (inLoop && caPlddts.length > 0) { inLoop = false; rowBuf = []; }
           continue;
         }
-        if (inLoop && (ln.startsWith("ATOM ") || ln.startsWith("ATOM\t"))) {
-          const toks = ln.split(/\s+/);
+        if (ln.toLowerCase().startsWith("data_")) {
+          if (caPlddts.length > 0) break;
+          inLoop = false; cols = []; rowBuf = [];
+          continue;
+        }
+        if (ln === "loop_") {
+          inLoop = false; cols = []; rowBuf = [];
+          continue;
+        }
+        if (ln.startsWith("_atom_site.")) {
+          inLoop = true;
+          rowBuf = [];
+          cols.push(ln.split(".")[1].trim());
+          continue;
+        }
+        if (inLoop && cols.length) {
+          if (ln.startsWith("_")) { inLoop = false; rowBuf = []; continue; }
+          const toks = tokenizeCIFLine(ln);
+          if (!toks.length) continue;
+          rowBuf.push(...toks);
+          const iGrp = cols.indexOf("group_PDB");
           const iAtom = cols.indexOf("label_atom_id");
           const iBiso = cols.indexOf("B_iso_or_equiv");
           const iAlt = cols.indexOf("label_alt_id");
-          if (iAtom >= 0 && iBiso >= 0 && toks[iAtom] === "CA" && (iAlt < 0 || toks[iAlt] === "." || toks[iAlt] === "A")) {
-            const v = parseFloat(toks[iBiso]);
-            if (!Number.isNaN(v)) caPlddts.push(v);
+          while (rowBuf.length >= cols.length) {
+            const row = rowBuf.slice(0, cols.length);
+            rowBuf = rowBuf.slice(cols.length);
+            if ((iGrp < 0 || row[iGrp] === "ATOM") && iAtom >= 0 && iBiso >= 0 && row[iAtom] === "CA" && (iAlt < 0 || row[iAlt] === "." || row[iAlt] === "?" || row[iAlt] === "A")) {
+              const v = parseFloat(row[iBiso]);
+              if (Number.isFinite(v)) caPlddts.push(v);
+            }
           }
-        } else if (inLoop && cols.length && !ln.startsWith("_") && !ln.startsWith("#")) {
-          inLoop = false;
         }
       }
       const nRes = caPlddts.length;

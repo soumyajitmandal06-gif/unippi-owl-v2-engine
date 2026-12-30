@@ -625,11 +625,24 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                     if res_name == "GLY" and name == "CB":
                         continue
                     chain_id = _cif_pick("auth_asym_id", "label_asym_id", "A")
-                    res_seq_str = _cif_pick("auth_seq_id", "label_seq_id", "1")
-                    res_seq = int(res_seq_str) if res_seq_str not in (".", "?") else 1
                     ins_code = row.get("pdbx_PDB_ins_code", "")
                     if ins_code in (".", "?"):
                         ins_code = ""
+                    raw_auth_seq = row.get("auth_seq_id", "").strip()
+                    raw_lbl_seq = row.get("label_seq_id", "").strip()
+                    res_seq = None
+                    if raw_auth_seq and raw_auth_seq not in (".", "?"):
+                        m_seq = re.fullmatch(r"(-?\d+)([A-Za-z]?)", raw_auth_seq)
+                        if m_seq:
+                            res_seq = int(m_seq.group(1))
+                            if m_seq.group(2) and not ins_code:
+                                ins_code = m_seq.group(2)
+                    if res_seq is None and raw_lbl_seq and raw_lbl_seq not in (".", "?"):
+                        m_lbl = re.fullmatch(r"(-?\d+)", raw_lbl_seq)
+                        if m_lbl:
+                            res_seq = int(m_lbl.group(1))
+                    if res_seq is None:
+                        res_seq = 1
                     x = float(row["Cartn_x"])
                     y = float(row["Cartn_y"])
                     z = float(row["Cartn_z"])
@@ -3408,7 +3421,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.6): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.7): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")
