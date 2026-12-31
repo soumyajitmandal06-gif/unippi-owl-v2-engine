@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="unippi-owl-build" content="2.1.12" />
+  <meta name="unippi-owl-build" content="2.1.13" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
@@ -7413,18 +7413,17 @@
       }
       const chaiFasta = chaiLines.join("\n");
 
+      const safeJobName = jobName.replace(/[^A-Za-z0-9_.-]/g, "_") || "unippi_job";
       const colabSh = [
         "#!/usr/bin/env bash",
-        `# UniPPI-OWL — 1-Click Boltz-1/2 Co-Folding Script (${jobName})`,
+        `# UniPPI-OWL — 1-Click Boltz-1/2 Co-Folding Script (${safeJobName})`,
         "pip install -q boltz",
-        `cat << 'YAML_EOF' > ${jobName}_boltz.yaml`,
+        `cat << 'YAML_EOF' > ${safeJobName}_boltz.yaml`,
         boltzYaml,
         "YAML_EOF",
-        `boltz predict ${jobName}_boltz.yaml --use_msa_server --diffusion_samples 5 --out_dir ./boltz_${jobName}`,
-        `echo "Done! Drop ./boltz_${jobName}/predictions/${jobName}_boltz/*.cif + confidence JSONs into UniPPI-OWL Tab 1."`
+        `boltz predict ${safeJobName}_boltz.yaml --use_msa_server --diffusion_samples 5 --out_dir ./boltz_${safeJobName}`,
+        `echo "Done! Drop ./boltz_${safeJobName}/predictions/${safeJobName}_boltz/*.cif + confidence JSONs into UniPPI-OWL Tab 1."`
       ].join("\n");
-
-      const safeJobName = jobName.replace(/[^A-Za-z0-9_.-]/g, "_") || "unippi_job";
       const colabCell = [
         "!pip install -q boltz",
         `with open(${JSON.stringify(safeJobName + "_boltz.yaml")}, "w") as f:\n    f.write(${JSON.stringify(boltzYaml)})`,
@@ -7468,7 +7467,8 @@
         fmt = "boltz";
       }
       const extMap = { af3: "_af3_server.json", boltz: "_boltz.yaml", chai: "_chai1.fasta", colab: "_run_boltz.sh" };
-      downloadTextFile(`${LAST_STUDIO_JOBS.jobName}${extMap[fmt]}`, LAST_STUDIO_JOBS[fmt]);
+      const _safeExportName = (LAST_STUDIO_JOBS.jobName || "unippi_job").replace(/[^A-Za-z0-9_.-]/g, "_") || "unippi_job";
+      downloadTextFile(`${_safeExportName}${extMap[fmt]}`, LAST_STUDIO_JOBS[fmt]);
     }
 
     function copyStudioPreview() {
@@ -7483,22 +7483,27 @@
 
     async function evaluateFilesQuiet(fileList) {
       const rawFiles = Array.from(fileList || []);
-      const { tempK, lambdaPae } = getValidatedPhysicsParams(false);
+      const { tempK, lambdaPae, forceMode } = getValidatedPhysicsParams(false);
+      const _fm = (forceMode || "auto").toLowerCase();
       const structEntries = [], jsonParsed = [];
       for (const f of rawFiles) {
         const low = f.name.toLowerCase();
         const rel = (f.webkitRelativePath || f.name).toLowerCase();
         if (rel.includes("msas/") || rel.includes("templates/") || rel.includes("template_hit") || rel.includes("terms_of_use")) continue;
         if (low.endsWith(".zip") && window.JSZip) {
-          const zip = new JSZip();
-          const zc = await zip.loadAsync(f);
-          for (const [zPath, zObj] of Object.entries(zc.files)) {
-            if (zObj.dir) continue;
-            const zLow = zPath.toLowerCase();
-            if (zLow.includes("msas/") || zLow.includes("templates/") || zLow.includes("template_hit") || zLow.includes("terms_of_use") || zLow.includes("job_request")) continue;
-            const bName = zPath.split("/").pop();
-            if (/\.(cif|mmcif|pdb|ent|pqr)$/i.test(bName) && !bName.includes("_sanitized.pdb")) structEntries.push({ name: bName, text: await zObj.async("text") });
-            else if (/\.json$/i.test(bName)) { try { jsonParsed.push({ name: bName, lower: bName.toLowerCase(), data: JSON.parse(await zObj.async("text")) }); } catch(e) {} }
+          try {
+            const zip = new JSZip();
+            const zc = await zip.loadAsync(f);
+            for (const [zPath, zObj] of Object.entries(zc.files)) {
+              if (zObj.dir) continue;
+              const zLow = zPath.toLowerCase();
+              if (zLow.includes("msas/") || zLow.includes("templates/") || zLow.includes("template_hit") || zLow.includes("terms_of_use") || zLow.includes("job_request")) continue;
+              const bName = zPath.split("/").pop();
+              if (/\.(cif|mmcif|pdb|ent|pqr)$/i.test(bName) && !bName.includes("_sanitized.pdb")) structEntries.push({ name: bName, text: await zObj.async("text") });
+              else if (/\.json$/i.test(bName)) { try { jsonParsed.push({ name: bName, lower: bName.toLowerCase(), data: JSON.parse(await zObj.async("text")) }); } catch(e) {} }
+            }
+          } catch (zErr) {
+            if (typeof showToast === "function") showToast(`Skipped unreadable ZIP '${f.name}': ${(zErr && zErr.message) ? zErr.message : String(zErr)}`, "warn");
           }
         } else if (/\.(cif|mmcif|pdb|ent|pqr)$/i.test(f.name) && !f.name.includes("_sanitized.pdb")) {
           structEntries.push({ name: f.name, text: await f.text() });
@@ -7513,58 +7518,46 @@
         if (!atoms.length) continue;
         let { ordered, chains } = buildResidues(atoms);
         const splitSpec = (document.getElementById("splitChainInput")?.value || "").trim();
-        if (splitSpec && splitSpec.includes(":")) {
-          const [scCidRaw, scRange] = splitSpec.split(":", 2);
-          const scCid = scCidRaw.trim();
-          if (chains[scCid]) {
-            const srcList = chains[scCid], d1 = [], d2 = [];
-            if (scRange.includes(",")) {
-              const [p1, p2] = scRange.split(",", 2);
-              const [lo1, hi1] = p1.split("-").map(x => parseInt(x.trim(), 10));
-              const [lo2, hi2] = p2.split("-").map(x => parseInt(x.trim(), 10));
-              for (const r of srcList) { if (r.resSeq >= lo1 && r.resSeq <= hi1) d1.push(r); else if (r.resSeq >= lo2 && r.resSeq <= hi2) d2.push(r); }
-            } else {
-              const cutRes = parseInt(scRange.trim(), 10);
-              for (const r of srcList) (r.resSeq <= cutRes ? d1 : d2).push(r);
-            }
-            if (d1.length && d2.length) {
-              const c1 = `${scCid}_D1`, c2 = `${scCid}_D2`;
-              for (const r of d1) { r.chainId = c1; r.key = `${c1}|${r.resSeq}|${r.ins}`; for (const a of r.atoms) a.chainId = c1; }
-              for (const r of d2) { r.chainId = c2; r.key = `${c2}|${r.resSeq}|${r.ins}`; for (const a of r.atoms) a.chainId = c2; }
-              delete chains[scCid]; chains[c1] = d1; chains[c2] = d2;
-              const kSet = new Set(Object.values(chains).flat());
-              ordered = ordered.filter(r => kSet.has(r));
-            }
-          }
+        if (splitSpec) {
+          const spRes = applyDomainSplitJS(ordered, chains, splitSpec);
+          ordered = spRes.ordered;
+          chains = spRes.chains;
         }
         const cIds = Object.keys(chains);
         if (cIds.length < 2) continue;
         const stem = sf.name.replace(/\.(cif|mmcif|pdb|ent|pqr)$/i, "");
         const cleanStem = stem.replace(/_model_\d+$/i, "").replace(/_model$/i, "").toLowerCase();
         const mIdx = (stem.match(/_model_(\d+)$/i) || stem.match(/_(\d+)$/i))?.[1] || null;
-        const exactJs = jsonParsed.filter(j => (!mIdx || j.lower.includes(`_${mIdx}.json`) || j.lower.includes(`model_${mIdx}`)) && (!cleanStem || j.lower.startsWith(`${cleanStem}_`) || j.lower === `${cleanStem}.json` || structEntries.length === 1));
-        const activeJsons = exactJs.length ? exactJs : jsonParsed.filter(j => (!mIdx || j.lower.includes(`_${mIdx}.json`) || j.lower.includes(`model_${mIdx}`)) && (!cleanStem || j.lower.includes(cleanStem) || structEntries.length === 1));
+        const methodU = String((meta && meta.method) || "").toUpperCase();
+        const isExplicitExp = ["X-RAY", "DIFFRACTION", "ELECTRON MICROSCOPY", "NMR"].some(k => methodU.includes(k));
+        const allowJson = (_fm !== "exp") && (!isExplicitExp || _fm === "pred");
+        const exactJs = allowJson ? jsonParsed.filter(j => (!mIdx || j.lower.includes(`_${mIdx}.json`) || j.lower.includes(`model_${mIdx}`)) && (!cleanStem || j.lower.startsWith(`${cleanStem}_`) || j.lower === `${cleanStem}.json` || structEntries.length === 1)) : [];
+        const activeJsons = allowJson ? (exactJs.length ? exactJs : jsonParsed.filter(j => (!mIdx || j.lower.includes(`_${mIdx}.json`) || j.lower.includes(`model_${mIdx}`)) && (!cleanStem || j.lower.includes(cleanStem) || structEntries.length === 1))) : [];
         let iptm = null, chainPairIptm = null, paeMat = null, hasJson = false;
         for (const j of activeJsons) {
           const rawIptm = j.data.iptm !== undefined ? j.data.iptm : (j.data.complex_iptm !== undefined ? j.data.complex_iptm : (j.data["iptm+ptm"] !== undefined ? j.data["iptm+ptm"] : j.data.confidence_score));
           if (Array.isArray(j.data.chain_pair_iptm)) chainPairIptm = j.data.chain_pair_iptm;
           else if (j.data.pair_chains_iptm && typeof j.data.pair_chains_iptm === "object") {
             const ks = Object.keys(j.data.pair_chains_iptm).sort((a,b)=>Number(a)-Number(b));
-            chainPairIptm = ks.map(rk => ks.map(ck => Number(j.data.pair_chains_iptm[rk]?.[ck] ?? 0)));
+            chainPairIptm = ks.map(rk => ks.map(ck => safeFloatJS(j.data.pair_chains_iptm[rk]?.[ck], 0.0)));
           }
-          if (rawIptm !== undefined && rawIptm !== null) { iptm = parseFloat(rawIptm); hasJson = true; }
+          const parsedIptm = safeFloatJS(rawIptm, null);
+          if (parsedIptm !== null) { iptm = Math.max(0.0, Math.min(1.0, parsedIptm)); hasJson = true; }
           const rawPae = j.data.pae || j.data.predicted_aligned_error || j.data.token_pair_pae;
-          if (Array.isArray(rawPae) && rawPae.length > 0) {
+          if (Array.isArray(rawPae) && rawPae.length > 0 && Array.isArray(rawPae[0])) {
             if (Array.isArray(j.data.token_chain_ids) && Array.isArray(j.data.token_res_ids)) {
               const keyToToks = new Map();
               j.data.token_chain_ids.forEach((tc, tidx) => { const k = `${tc}|${j.data.token_res_ids[tidx]}`; if (!keyToToks.has(k)) keyToToks.set(k, []); keyToToks.get(k).push(Math.min(rawPae.length - 1, tidx)); });
               const tokLists = ordered.map(r => keyToToks.get(`${r.origChainId || r.chainId}|${r.resSeq}`) || keyToToks.get(`${r.chainId}|${r.resSeq}`) || []);
-              paeMat = tokLists.map(li => !li.length ? tokLists.map(()=>15.0) : (li.length===1 ? tokLists.map(lj=>lj.length===1?Number(rawPae[li[0]][lj[0]]):(lj.length?lj.reduce((s,t)=>s+Number(rawPae[li[0]][t]),0)/lj.length:15.0)) : tokLists.map(lj=>{ if(!lj.length) return 15.0; let s=0,c=0; for(const ti of li) for(const tj of lj){s+=Number(rawPae[ti][tj]); c++;} return s/c; })));
+              paeMat = tokLists.map(li => !li.length ? tokLists.map(()=>15.0) : (li.length===1 ? tokLists.map(lj=>lj.length===1?clampPaeJS(rawPae[li[0]]?.[lj[0]]):(lj.length?lj.reduce((s,t)=>s+clampPaeJS(rawPae[li[0]]?.[t]),0)/lj.length:15.0)) : tokLists.map(lj=>{ if(!lj.length) return 15.0; let s=0,c=0; for(const ti of li) for(const tj of lj){s+=clampPaeJS(rawPae[ti]?.[tj]); c++;} return s/c; })));
               hasJson = true;
-            } else if (rawPae.length === ordered.length) { paeMat = rawPae; hasJson = true; }
+            } else if (rawPae.length === ordered.length && rawPae[0].length === ordered.length) {
+              paeMat = rawPae.map(row => Array.isArray(row) ? ordered.map((_, jj) => jj < row.length ? clampPaeJS(row[jj]) : 15.0) : ordered.map(() => 15.0));
+              hasJson = true;
+            }
           }
         }
-        const mode = detectConfidenceModeJS(ordered, meta, hasJson, paeMat);
+        const mode = (_fm === "exp") ? "MODE_C_EXP_CRYSTAL" : ((_fm === "pred") ? (paeMat ? "MODE_A_PRED_FULL" : "MODE_B_PRED_COORD") : detectConfidenceModeJS(ordered, meta, hasJson, paeMat));
         const complexPca = computePcaFrameFromResiduesJS(ordered), sasaCompFull = computeResidueSASA(ordered, complexPca), sasaFree = {};
         for (const cid of cIds) sasaFree[cid] = computeResidueSASA(chains[cid], complexPca);
         const resToIdx = new Map(ordered.map((r, i) => [r.key, i]));
@@ -7592,6 +7585,7 @@
             const lcRes = chains[lc];
             if (!lcRes || !lcRes.length || (lcRes[0].entityType !== "LIGAND" && lcRes[0].entityType !== "ION")) continue;
             const isLigC = (lcRes[0].entityType === "LIGAND");
+            if (isLigC && LIPID_DETERGENT_EXCLUDED_GLUE.has(lcRes[0].resName)) continue;
             const hits = [];
             for (const rrec of fileRes) {
               const other = rrec.chainAId === lc ? rrec.chainBId : (rrec.chainBId === lc ? rrec.chainAId : null);

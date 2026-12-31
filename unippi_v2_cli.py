@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-UniPPI-OWL v2.0 CLI — Two-Tier Biophysical Auditing Engine (Tier 1 Local, v2.1.12 Hardened)
+UniPPI-OWL v2.0 CLI — Two-Tier Biophysical Auditing Engine (Tier 1 Local, v2.1.13 Hardened)
 Wraps unippi_v1_core.py and appends all 5 Tier-1 v2.0 modules:
   1. Confidence-Calibrated Alanine-Scanning Hotspots (globally ranked)
   2. Multi-Seed AF3 Ensemble Contact-Jaccard Stability
@@ -29,7 +29,7 @@ from v2_modules.biophysics_v2 import (
     compute_quad_signal_verdict,
 )
 
-MODEL_VERSION_V2 = "UniPPI-v2.1.12"
+MODEL_VERSION_V2 = "UniPPI-v2.1.13"
 
 
 def _csv_safe_cell(val):
