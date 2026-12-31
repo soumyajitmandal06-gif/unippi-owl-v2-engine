@@ -3337,8 +3337,10 @@ def run_cli_ensemble_diff(recs_a: List[Dict], recs_b: List[Dict], out_dir: str, 
 
     def _norm_res(tok: str) -> str:
         parts = tok.split(":", 1)
-        m_num = re.search(r"(\d+)$", parts[-1])
-        return f"{parts[0]}:{m_num.group(1)}" if (len(parts) == 2 and m_num) else tok
+        if len(parts) != 2:
+            return tok
+        m_num = re.search(r"(-?\d+[A-Za-z]?)$", parts[1])
+        return f"{parts[0]}:{m_num.group(1)}" if m_num else tok
 
     def _agg(sub):
         m: Dict[str, Dict] = {}
@@ -3454,7 +3456,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.13): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.14): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")

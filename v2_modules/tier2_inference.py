@@ -167,21 +167,36 @@ def run_tier2_inference_on_records(
             continue
         cid = str(r.get("complex_id") or "")
         cp = str(r.get("chain_pair") or "")
+        if str(r.get("incomplete_atoms_warning") or "").startswith("BACKBONE_ONLY_TRACE") or r.get("energy_status") == "BACKBONE_ONLY_TRACE":
+            continue
         _raw_dg = r.get("dG_uni_kcal")
-        try:
-            dg_v1 = float(_raw_dg) if _raw_dg is not None else 0.0
-            if not math.isfinite(dg_v1):
-                dg_v1 = 0.0
-        except (TypeError, ValueError):
+        if _raw_dg is None:
             dg_v1 = 0.0
+        else:
+            try:
+                dg_v1 = float(_raw_dg)
+                if not math.isfinite(dg_v1):
+                    continue
+            except (TypeError, ValueError):
+                continue
+
+        def _safe_feat(val, default: float = 0.0) -> float:
+            if val is None or isinstance(val, bool):
+                return default
+            try:
+                fv = float(val)
+                return fv if math.isfinite(fv) else default
+            except (TypeError, ValueError):
+                return default
+
         key_map = {
             "dG_uni_kcal": dg_v1,
-            "UIS": float(r.get("UIS", 0.0) or 0.0),
-            "wBSA_A2": float(r.get("wBSA_A2", r.get("BSA_A2", 0.0)) or 0.0),
-            "SB": float(r.get("salt_bridges", r.get("SB", 0.0)) or 0.0),
-            "HB": float(r.get("h_bonds", r.get("HB", 0.0)) or 0.0),
-            "HP": float(r.get("hydrophobic_contacts", r.get("HP", 0.0)) or 0.0),
-            "NIS": float(r.get("nis_total", r.get("NIS", 0.0)) or 0.0),
+            "UIS": _safe_feat(r.get("UIS", 0.0)),
+            "wBSA_A2": _safe_feat(r.get("wBSA_A2", r.get("BSA_A2", 0.0))),
+            "SB": _safe_feat(r.get("salt_bridges", r.get("SB", 0.0))),
+            "HB": _safe_feat(r.get("h_bonds", r.get("HB", 0.0))),
+            "HP": _safe_feat(r.get("hydrophobic_contacts", r.get("HP", 0.0))),
+            "NIS": _safe_feat(r.get("nis_total", r.get("NIS", 0.0))),
         }
         xp = np.array([[key_map[c] for c in phys_cols]], dtype=np.float64)
 
@@ -207,7 +222,11 @@ def run_tier2_inference_on_records(
             z = (xp - np.asarray(bundle["mu"], dtype=np.float64)) / safe_sd
             res_pred = float(bundle["ym"] + (z @ bundle["w_r"])[0])
 
+        if not math.isfinite(res_pred):
+            continue
         dg_v2 = dg_v1 + res_pred
+        if not math.isfinite(dg_v2):
+            continue
         exp_arg = max(-700.0, min(680.0, dg_v2 / (R_GAS_KCAL * safe_temp)))
         kd_nm = math.exp(exp_arg) * 1e9
         row_out = {

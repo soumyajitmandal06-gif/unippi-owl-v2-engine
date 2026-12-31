@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="unippi-owl-build" content="2.1.13" />
+  <meta name="unippi-owl-build" content="2.1.14" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
@@ -7664,9 +7664,20 @@
       return x < (a + 1) / (a + b + 2) ? bt * cf(x, a, b) / a : 1 - bt * cf(1 - x, b, a) / b;
     }
 
+    function _finiteNums(arr) {
+      if (!Array.isArray(arr)) return [];
+      const out = [];
+      for (const v of arr) {
+        if (v === null || v === undefined || v === "" || typeof v === "boolean") continue;
+        const n = Number(v);
+        if (Number.isFinite(n)) out.push(n);
+      }
+      return out;
+    }
+
     function _cleanFiniteStats(arrA, arrB) {
-      const a = (Array.isArray(arrA) ? arrA : []).map(Number).filter(Number.isFinite);
-      const b = (Array.isArray(arrB) ? arrB : []).map(Number).filter(Number.isFinite);
+      const a = _finiteNums(arrA);
+      const b = _finiteNums(arrB);
       if (a.length < 2 || b.length < 2) return null;
       const m1 = meanArr(a), m2 = meanArr(b);
       let maxDev = 0.0;
@@ -7709,11 +7720,12 @@
     }
 
     function isZeroVariancePair(arrA, arrB) {
-      if (arrA.length < 2 || arrB.length < 2) return false;
-      const m1 = meanArr(arrA), m2 = meanArr(arrB);
-      const v1 = arrA.reduce((s,x)=>s+(x-m1)*(x-m1),0) / (arrA.length - 1);
-      const v2 = arrB.reduce((s,x)=>s+(x-m2)*(x-m2),0) / (arrB.length - 1);
-      return (v1 / arrA.length + v2 / arrB.length) < 1e-12 && Math.abs(m1 - m2) >= 1e-9;
+      const a = _finiteNums(arrA), b = _finiteNums(arrB);
+      if (a.length < 2 || b.length < 2) return false;
+      const m1 = meanArr(a), m2 = meanArr(b);
+      const v1 = a.reduce((s,x)=>s+(x-m1)*(x-m1),0) / (a.length - 1);
+      const v2 = b.reduce((s,x)=>s+(x-m2)*(x-m2),0) / (b.length - 1);
+      return (v1 / a.length + v2 / b.length) < 1e-12 && Math.abs(m1 - m2) >= 1e-9;
     }
 
     function selectDiffSubset(recs, pairFilter) {
@@ -7734,47 +7746,68 @@
 
       const { tempK } = getValidatedPhysicsParams(false);
       const mSdStr = (arr, dec=2) => {
-        const m = meanArr(arr);
-        const sd = arr.length > 1 ? Math.sqrt(arr.reduce((s,x)=>s+(x-m)*(x-m),0)/(arr.length-1)) : 0;
-        return arr.length > 1 ? `${m.toFixed(dec)} ± ${sd.toFixed(dec)}` : m.toFixed(dec);
+        const clean = _finiteNums(arr);
+        if (!clean.length) return "N/A";
+        const m = meanArr(clean);
+        const sd = clean.length > 1 ? Math.sqrt(clean.reduce((s,x)=>s+(x-m)*(x-m),0)/(clean.length-1)) : 0;
+        return clean.length > 1 ? `${m.toFixed(dec)} ± ${sd.toFixed(dec)}` : m.toFixed(dec);
       };
       const fmtP = p => p === null ? "N/A (N<2)" : (p < 0.0001 ? "< 1e-4 ***" : (p < 0.001 ? `${p.toFixed(4)} ***` : (p < 0.01 ? `${p.toFixed(4)} **` : (p < 0.05 ? `${p.toFixed(4)} *` : `${p.toFixed(3)} (ns)`))));
       const fmtG = g => g === null ? "N/A" : (!Number.isFinite(g) ? "N/A (0 SD)" : `${g>=0?"+":""}${g.toFixed(2)}`);
 
-      const dgA = meanArr(subA.map(r=>r.dG_uni_kcal)), dgB = meanArr(subB.map(r=>r.dG_uni_kcal));
-      const ddg = dgB - dgA;
-      const kdFold = Math.exp(ddg / (R_GAS_KCAL * tempK));
-      const uisA = meanArr(subA.map(r=>r.UIS)), uisB = meanArr(subB.map(r=>r.UIS));
-      const pDdg = welchTTestPVal(subA.map(r=>r.dG_uni_kcal), subB.map(r=>r.dG_uni_kcal));
-      const gDdg = hedgesG(subA.map(r=>r.dG_uni_kcal), subB.map(r=>r.dG_uni_kcal));
-      const verdict = ddg >= 1.0 ? "DESTABILIZING / ESCAPE PERTURBATION (Binding Weakened in B)" : (ddg <= -1.0 ? "STABILIZING / GAIN-OF-BINDING (Binding Strengthened in B)" : "NEUTRAL / MODEST EFFECT (|ΔΔG| < 1.0 kcal/mol)");
-      const shortCall = ddg >= 1.0 ? `<span class="badge-call badge-lost">ESCAPE / WEAKER</span>` : (ddg <= -1.0 ? `<span class="badge-call badge-gained">STRONGER IN B</span>` : `<span class="badge-call badge-persist">NEUTRAL</span>`);
+      const dgAFinite = _finiteNums(subA.map(r=>r.dG_uni_kcal)), dgBFinite = _finiteNums(subB.map(r=>r.dG_uni_kcal));
+      const dgA = dgAFinite.length ? meanArr(dgAFinite) : null, dgB = dgBFinite.length ? meanArr(dgBFinite) : null;
+      const ddg = (dgA !== null && dgB !== null) ? (dgB - dgA) : null;
+      const kdFold = ddg !== null ? Math.exp(Math.max(-700, Math.min(680, ddg / (R_GAS_KCAL * tempK)))) : null;
+      const uisAFinite = _finiteNums(subA.map(r=>r.UIS)), uisBFinite = _finiteNums(subB.map(r=>r.UIS));
+      const uisA = uisAFinite.length ? meanArr(uisAFinite) : null, uisB = uisBFinite.length ? meanArr(uisBFinite) : null;
+      const dUis = (uisA !== null && uisB !== null) ? (uisB - uisA) : null;
+      const pDdg = welchTTestPVal(dgAFinite, dgBFinite);
+      const gDdg = hedgesG(dgAFinite, dgBFinite);
+      const verdict = ddg === null
+        ? "ENERGY N/A (Backbone-Only / Unscorable ΔG)"
+        : (ddg >= 1.0 ? "DESTABILIZING / ESCAPE PERTURBATION (Binding Weakened in B)" : (ddg <= -1.0 ? "STABILIZING / GAIN-OF-BINDING (Binding Strengthened in B)" : "NEUTRAL / MODEST EFFECT (|ΔΔG| < 1.0 kcal/mol)"));
+      const shortCall = ddg === null
+        ? `<span class="badge-call badge-persist">ΔG N/A</span>`
+        : (ddg >= 1.0 ? `<span class="badge-call badge-lost">ESCAPE / WEAKER</span>` : (ddg <= -1.0 ? `<span class="badge-call badge-gained">STRONGER IN B</span>` : `<span class="badge-call badge-persist">NEUTRAL</span>`));
 
       document.getElementById("diffResultsWrap").style.display = "block";
       document.getElementById("btnExportDiffCSV").style.display = "inline-flex";
       const hb = document.getElementById("diffHeadlineBanner");
-      hb.style.borderLeft = `4px solid ${ddg >= 1.0 ? "var(--rose)" : (ddg <= -1.0 ? "var(--emerald)" : "var(--primary)")}`;
-      const foldDisp = kdFold >= 1000 ? `${kdFold.toExponential(1)}×` : `${Number(kdFold.toPrecision(2))}×`;
-      hb.innerHTML = `<strong>${verdict}</strong> (N<sub>A</sub>=${subA.length} vs N<sub>B</sub>=${subB.length})<br>ΔΔG (B − A) = <strong>${ddg>=0?"+":""}${ddg.toFixed(2)} kcal/mol</strong> · K<sub>d</sub> Fold-Change = <strong>${foldDisp}</strong> · ΔUIS = <strong>${(uisB-uisA)>=0?"+":""}${(uisB-uisA).toFixed(3)}</strong> · Hedges' <em>g</em>(ΔG) = <strong>${fmtG(gDdg)}</strong> · Welch <em>p</em>(ΔG) = <strong>${fmtP(pDdg)}</strong><br><span style="font-size:11px; color:var(--text-muted);">Statistical note: Multi-seed ensembles are recommended for formal inferential p-values; single-seed diffusion samples measure sampling consistency.</span>`;
+      hb.style.borderLeft = `4px solid ${ddg !== null && ddg >= 1.0 ? "var(--rose)" : (ddg !== null && ddg <= -1.0 ? "var(--emerald)" : "var(--primary)")}`;
+      const ddgDisp = ddg === null ? "N/A" : `${ddg>=0?"+":""}${ddg.toFixed(2)} kcal/mol`;
+      const dUisDisp = dUis === null ? "N/A" : `${dUis>=0?"+":""}${dUis.toFixed(3)}`;
+      const foldDisp = kdFold === null ? "N/A" : (kdFold >= 1000 ? `${kdFold.toExponential(1)}×` : `${Number(kdFold.toPrecision(2))}×`);
+      hb.innerHTML = `<strong>${verdict}</strong> (N<sub>A</sub>=${subA.length} vs N<sub>B</sub>=${subB.length})<br>ΔΔG (B − A) = <strong>${ddgDisp}</strong> · K<sub>d</sub> Fold-Change = <strong>${foldDisp}</strong> · ΔUIS = <strong>${dUisDisp}</strong> · Hedges' <em>g</em>(ΔG) = <strong>${fmtG(gDdg)}</strong> · Welch <em>p</em>(ΔG) = <strong>${fmtP(pDdg)}</strong><br><span style="font-size:11px; color:var(--text-muted);">Statistical note: Multi-seed ensembles are recommended for formal inferential p-values; single-seed diffusion samples measure sampling consistency.</span>`;
 
       const metrics = [
-        ["UniPPI UIS Score", r=>r.UIS, 3, d => d <= -0.08 ? "Confidence drop" : (d >= 0.08 ? "Confidence gain" : "Stable")],
-        ["Binding Free Energy ΔG (kcal/mol)", r=>r.dG_uni_kcal, 2, d => d >= 1.0 ? "Weaker binding (Escape)" : (d <= -1.0 ? "Tighter binding" : "Neutral")],
-        ["Ordered Buried Area wBSA (Å²)", r=>r.wBSA_A2, 1, d => d <= -150 ? "Interface loss" : (d >= 150 ? "Interface expansion" : "Conserved")],
-        ["Local PAE Score (LIS)", r=>r.LIS, 3, d => Math.abs(d) >= 0.05 ? (d < 0 ? "Local PAE degraded" : "Local PAE improved") : "Stable"],
-        ["Salt Bridges (SB)", r=>r.salt_bridges, 1, d => d <= -1 ? "Electrostatic loss" : (d >= 1 ? "Electrostatic gain" : "Conserved")],
-        ["Hydrogen Bonds (HB)", r=>r.h_bonds, 1, d => d <= -1 ? "H-bond loss" : (d >= 1 ? "H-bond gain" : "Conserved")],
-        ["Hydrophobic Contacts (HP)", r=>r.hydrophobic_contacts, 1, d => d <= -3 ? "Core packing loss" : (d >= 3 ? "Core packing gain" : "Conserved")],
-        ["π / Cation-π Stacks", r=>(r.pi_stacking||0)+(r.cation_pi||0), 1, d => d <= -0.5 ? "Stacking disrupted" : (d >= 0.5 ? "Stacking gained" : "Conserved")]
+        ["UniPPI UIS Score", r=>r.UIS, 3, d => d === null ? "N/A" : (d <= -0.08 ? "Confidence drop" : (d >= 0.08 ? "Confidence gain" : "Stable"))],
+        ["Binding Free Energy ΔG (kcal/mol)", r=>r.dG_uni_kcal, 2, d => d === null ? "N/A (backbone-only)" : (d >= 1.0 ? "Weaker binding (Escape)" : (d <= -1.0 ? "Tighter binding" : "Neutral"))],
+        ["Ordered Buried Area wBSA (Å²)", r=>r.wBSA_A2, 1, d => d === null ? "N/A" : (d <= -150 ? "Interface loss" : (d >= 150 ? "Interface expansion" : "Conserved"))],
+        ["Local PAE Score (LIS)", r=>r.LIS, 3, d => d === null ? "N/A" : (Math.abs(d) >= 0.05 ? (d < 0 ? "Local PAE degraded" : "Local PAE improved") : "Stable")],
+        ["Salt Bridges (SB)", r=>r.salt_bridges, 1, d => d === null ? "N/A" : (d <= -1 ? "Electrostatic loss" : (d >= 1 ? "Electrostatic gain" : "Conserved"))],
+        ["Hydrogen Bonds (HB)", r=>r.h_bonds, 1, d => d === null ? "N/A" : (d <= -1 ? "H-bond loss" : (d >= 1 ? "H-bond gain" : "Conserved"))],
+        ["Hydrophobic Contacts (HP)", r=>r.hydrophobic_contacts, 1, d => d === null ? "N/A" : (d <= -3 ? "Core packing loss" : (d >= 3 ? "Core packing gain" : "Conserved"))],
+        ["π / Cation-π Stacks", r=>(r.pi_stacking||0)+(r.cation_pi||0), 1, d => d === null ? "N/A" : (d <= -0.5 ? "Stacking disrupted" : (d >= 0.5 ? "Stacking gained" : "Conserved"))]
       ];
       document.getElementById("diffStatsBody").innerHTML = metrics.map(([lbl, fn, dec, noteFn]) => {
         const aVals = subA.map(fn), bVals = subB.map(fn);
-        const d = meanArr(bVals) - meanArr(aVals);
-        const pv = welchTTestPVal(aVals, bVals);
-        const gv = hedgesG(aVals, bVals);
-        return `<tr><td><strong>${lbl}</strong></td><td>${mSdStr(aVals, dec)}</td><td>${mSdStr(bVals, dec)}</td><td><strong>${d>=0?"+":""}${d.toFixed(dec)}</strong></td><td>${fmtG(gv)}</td><td>${fmtP(pv)}${isZeroVariancePair(aVals, bVals) ? ' <span title="Both ensembles had SD=0; exact 2-tailed permutation p-value used instead of Welch t">(perm)</span>' : ''}</td><td>${noteFn(d)}</td></tr>`;
+        const aClean = _finiteNums(aVals), bClean = _finiteNums(bVals);
+        const d = (aClean.length && bClean.length) ? (meanArr(bClean) - meanArr(aClean)) : null;
+        const pv = welchTTestPVal(aClean, bClean);
+        const gv = hedgesG(aClean, bClean);
+        const dStr = d === null ? "N/A" : `${d>=0?"+":""}${d.toFixed(dec)}`;
+        return `<tr><td><strong>${lbl}</strong></td><td>${mSdStr(aVals, dec)}</td><td>${mSdStr(bVals, dec)}</td><td><strong>${dStr}</strong></td><td>${fmtG(gv)}</td><td>${fmtP(pv)}${isZeroVariancePair(aClean, bClean) ? ' <span title="Both ensembles had SD=0; exact 2-tailed permutation p-value used instead of Welch t">(perm)</span>' : ''}</td><td>${noteFn(d)}</td></tr>`;
       }).join("");
 
+      const _normResKeyJS = (resStr, fallbackSeq) => {
+        const s = String(resStr || "");
+        const idx = s.indexOf(":");
+        if (idx < 0) return String(fallbackSeq ?? s);
+        const cid = s.slice(0, idx), rest = s.slice(idx + 1);
+        const m = rest.match(/(-?\d+[A-Za-z]?)$/);
+        return `${cid}:${m ? m[1] : fallbackSeq}`;
+      };
       const aggContacts = (sub) => {
         const m = new Map();
         const chTag = c => [c.mcoord?"Met-In":"", c.mouter?"Met-H2O":"", c.xb?"XB":"", c.sb?"SB":"", c.hb2oh?"2'-OH":"", c.hb?"HB":"", (c.pi||c.catpi)?"π":"", c.hp?"HP":""].filter(Boolean).join("/") || "vdW";
@@ -7782,7 +7815,7 @@
           const seenInModel = new Set();
           for (const c of (r.contacts || [])) {
             if (c.weight < 0.25) continue;
-            const k = `${(c.resA||"").split(":")[0]}:${c.resSeqA} ↔ ${(c.resB||"").split(":")[0]}:${c.resSeqB}`;
+            const k = `${_normResKeyJS(c.resA, c.resSeqA)} ↔ ${_normResKeyJS(c.resB, c.resSeqB)}`;
             if (seenInModel.has(k)) continue;
             seenInModel.add(k);
             if (!m.has(k)) m.set(k, { label: `${c.resA} ↔ ${c.resB}`, count: 0, dists: [], tags: new Set() });
@@ -7823,9 +7856,9 @@
       if (dCards) {
         dCards.innerHTML = `
           <div class="summary-metric"><span>Mutation / State Verdict</span><strong>${shortCall}</strong></div>
-          <div class="summary-metric primary-metric"><span>ΔΔG (Cond B − A)</span><strong>${ddg>=0?"+":""}${ddg.toFixed(2)} kcal/mol</strong></div>
+          <div class="summary-metric primary-metric"><span>ΔΔG (Cond B − A)</span><strong>${ddgDisp}</strong></div>
           <div class="summary-metric"><span>K<sub>d</sub> Fold-Change</span><strong>${foldDisp}</strong></div>
-          <div class="summary-metric primary-metric"><span>ΔUIS Shift</span><strong>${(uisB-uisA)>=0?"+":""}${(uisB-uisA).toFixed(3)}</strong></div>
+          <div class="summary-metric primary-metric"><span>ΔUIS Shift</span><strong>${dUisDisp}</strong></div>
           <div class="summary-metric"><span>Contact Rewiring</span><strong>${lostList.length} LOST / ${gainList.length} GAIN</strong></div>
           <div class="summary-metric"><span>Effect Size (Hedges' g)</span><strong>${fmtG(gDdg)}</strong></div>
         `;
@@ -7833,23 +7866,31 @@
 
       const pBox = document.getElementById("diffPlainConclusionBox");
       if (pBox) {
-        const dSb = meanArr(subB.map(r=>r.salt_bridges)) - meanArr(subA.map(r=>r.salt_bridges));
-        const dHb = meanArr(subB.map(r=>r.h_bonds)) - meanArr(subA.map(r=>r.h_bonds));
-        const dHp = meanArr(subB.map(r=>r.hydrophobic_contacts)) - meanArr(subA.map(r=>r.hydrophobic_contacts));
-        const summarySentence = ddg >= 1.0
-          ? `Condition B significantly <strong>weakens binding</strong> by <strong>+${ddg.toFixed(2)} kcal/mol</strong> (~${foldDisp} weaker K<sub>d</sub>; UIS drops from ${uisA.toFixed(3)} to ${uisB.toFixed(3)}). This matches a real resistance/escape perturbation.`
-          : (ddg <= -1.0
-            ? `Condition B <strong>strengthens binding</strong> by <strong>${ddg.toFixed(2)} kcal/mol</strong> (UIS rises from ${uisA.toFixed(3)} to ${uisB.toFixed(3)}), indicating gain-of-affinity.`
-            : `Condition B produces only a <strong>modest / neutral shift</strong> (ΔΔG = ${ddg>=0?"+":""}${ddg.toFixed(2)} kcal/mol; UIS ${uisA.toFixed(3)} → ${uisB.toFixed(3)}), consistent with a passenger or compensated variant.`);
-        const mechTxt = `<strong>${lostList.length} contact(s) LOST</strong>${lostList.length ? ` (highest-impact lost anchors: ${lostList.slice(0,4).map(x=>`<code>${x.pair}</code> [${x.tA}]`).join(", ")})` : ""}, <strong>${gainList.length} GAINED</strong>${gainList.length ? ` (${gainList.slice(0,3).map(x=>`<code>${x.pair}</code> [${x.tB}]`).join(", ")})` : ""}, and <strong>${persList.length} PERSISTENT</strong>.`;
+        const _meanDelta = fn => {
+          const a = _finiteNums(subA.map(fn)), b = _finiteNums(subB.map(fn));
+          return (a.length && b.length) ? (meanArr(b) - meanArr(a)) : 0;
+        };
+        const dSb = _meanDelta(r=>r.salt_bridges);
+        const dHb = _meanDelta(r=>r.h_bonds);
+        const dHp = _meanDelta(r=>r.hydrophobic_contacts);
+        const uisATxt = uisA !== null ? uisA.toFixed(3) : "N/A";
+        const uisBTxt = uisB !== null ? uisB.toFixed(3) : "N/A";
+        const summarySentence = ddg === null
+          ? `Binding free-energy ΔΔG is <strong>N/A</strong> because at least one ensemble lacks full-atom ΔG scores (e.g., backbone-only trace; UIS ${uisATxt} → ${uisBTxt}).`
+          : (ddg >= 1.0
+            ? `Condition B significantly <strong>weakens binding</strong> by <strong>+${ddg.toFixed(2)} kcal/mol</strong> (~${foldDisp} weaker K<sub>d</sub>; UIS drops from ${uisATxt} to ${uisBTxt}). This matches a real resistance/escape perturbation.`
+            : (ddg <= -1.0
+              ? `Condition B <strong>strengthens binding</strong> by <strong>${ddg.toFixed(2)} kcal/mol</strong> (UIS rises from ${uisATxt} to ${uisBTxt}), indicating gain-of-affinity.`
+              : `Condition B produces only a <strong>modest / neutral shift</strong> (ΔΔG = ${ddg>=0?"+":""}${ddg.toFixed(2)} kcal/mol; UIS ${uisATxt} → ${uisBTxt}), consistent with a passenger or compensated variant.`));
+        const mechTxt = `<strong>${lostList.length} contact(s) LOST</strong>${lostList.length ? ` (highest-impact lost anchors: ${lostList.slice(0,4).map(x=>`<code>${escapeHtml(x.pair)}</code> [${escapeHtml(x.tA)}]`).join(", ")})` : ""}, <strong>${gainList.length} GAINED</strong>${gainList.length ? ` (${gainList.slice(0,3).map(x=>`<code>${escapeHtml(x.pair)}</code> [${escapeHtml(x.tB)}]`).join(", ")})` : ""}, and <strong>${persList.length} PERSISTENT</strong>.`;
         const rescueTips = [];
         if (dSb <= -1) rescueTips.push(`Electrostatic network lost ${Math.abs(dSb).toFixed(1)} salt bridge(s) — restoring charge complementarity or adding a basic/acidic group near the LOST salt-bridge pair can recover affinity.`);
         if (dHb <= -1) rescueTips.push(`H-bond network dropped by ${Math.abs(dHb).toFixed(1)} bond(s) — redirect an H-bond donor/acceptor toward the surviving PERSISTENT interface anchors.`);
         if (dHp <= -3) rescueTips.push(`Hydrophobic core lost ${Math.abs(dHp).toFixed(1)} apolar contact(s) — bulkier hydrophobic packing near the disrupted locus can stabilize Condition B.`);
-        if (!rescueTips.length) rescueTips.push(ddg >= 1.0 ? "Prioritize the LOST high-impact anchors above for counter-mutations or scaffold modification to overcome escape." : "Core contacts remain largely conserved across both ensembles.");
+        if (!rescueTips.length) rescueTips.push(ddg !== null && ddg >= 1.0 ? "Prioritize the LOST high-impact anchors above for counter-mutations or scaffold modification to overcome escape." : "Core contacts remain largely conserved across both ensembles.");
 
         pBox.style.border = "1px solid var(--border-strong)";
-        pBox.style.borderLeft = `4px solid ${ddg >= 1.0 ? "var(--rose)" : (ddg <= -1.0 ? "var(--emerald)" : "var(--primary)")}`;
+        pBox.style.borderLeft = `4px solid ${ddg !== null && ddg >= 1.0 ? "var(--rose)" : (ddg !== null && ddg <= -1.0 ? "var(--emerald)" : "var(--primary)")}`;
         pBox.innerHTML = `
           <div style="font-weight:800; text-transform:uppercase; font-size:11.5px; letter-spacing:0.06em; color:var(--text-muted); margin-bottom:6px;">Plain-English Conclusion — WT vs. Mutant / Apo vs. Holo Verdict</div>
           <div><strong>1. Overall Effect:</strong> ${summarySentence}</div>
@@ -7860,7 +7901,7 @@
 
       document.getElementById("diffRewiringBody").innerHTML = rewiring.slice(0, 80).map(rw => {
         const bCls = rw.status === "LOST" ? "badge-lost" : (rw.status === "GAINED" ? "badge-gained" : "badge-persist");
-        return `<tr><td><span class="badge-call ${bCls}">${rw.status}</span></td><td><strong>${rw.pair}</strong></td><td>${rw.occA}%</td><td>${rw.occB}%</td><td>${rw.dA} → ${rw.dB}</td><td>${rw.tA} → ${rw.tB}</td></tr>`;
+        return `<tr><td><span class="badge-call ${bCls}">${rw.status}</span></td><td><strong>${escapeHtml(rw.pair)}</strong></td><td>${rw.occA}%</td><td>${rw.occB}%</td><td>${rw.dA} → ${rw.dB}</td><td>${escapeHtml(rw.tA)} → ${escapeHtml(rw.tB)}</td></tr>`;
       }).join("") || `<tr><td colspan="6" style="text-align:center;">No confident contacts shifted across ensembles.</td></tr>`;
     }
 
