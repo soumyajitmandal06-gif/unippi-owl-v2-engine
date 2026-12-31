@@ -239,11 +239,15 @@ def audit_ternary_glue_cooperativity(records: List[Dict[str, Any]]) -> List[Dict
             by_model_pair.get((cid, f"{p}-{lig}")) or by_model_pair.get((cid, f"{lig}-{p}"))
             for p in parts
         ]
+        dg_tern = _safe_opt_float(r.get("dG_uni_kcal"))
+        if dg_tern is None:
+            continue
         partner_dgs = [_safe_opt_float(b.get("dG_uni_kcal")) if b else None for b in partner_bins]
+        if any(b is not None and dg is None for b, dg in zip(partner_bins, partner_dgs)):
+            continue
         cand = [x for x in partner_dgs if x is not None]
         if not cand:
             continue
-        dg_tern = _safe_float(r.get("dG_uni_kcal"), 0.0)
         best_bin_lig = min(cand)
         gain = round(dg_tern - best_bin_lig, 2)
         hb_glue = int(_safe_float(r.get("h_bonds"), 0.0))

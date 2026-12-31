@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="unippi-owl-build" content="2.1.11" />
+  <meta name="unippi-owl-build" content="2.1.12" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ccircle cx='22' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='42' cy='28' r='8' fill='%23fff'/%3E%3Ccircle cx='22' cy='28' r='3.5' fill='%230f172a'/%3E%3Ccircle cx='42' cy='28' r='3.5' fill='%230f172a'/%3E%3Cpath d='M28 38 L32 45 L36 38 Z' fill='%23fbbf24'/%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="UniPPI-OWL — Universal Protein–Protein &amp; Protein–RNA/DNA Structure-to-Affinity &amp; Atomic Interface Auditing Resource.">
@@ -2211,10 +2211,10 @@
       if (/\s/.test(smiles)) return "SMILES cannot contain whitespace.";
       if (/\(\s*\)/.test(smiles)) return "Empty branch '()' in SMILES.";
       if (/\[\s*\]/.test(smiles)) return "Empty bracket '[]' in SMILES.";
-      if (smiles.startsWith(".") || smiles.endsWith(".") || smiles.includes("..")) return "Misplaced component separator '.' in SMILES.";
+      if (smiles.startsWith(".") || smiles.endsWith(".") || smiles.includes("..") || /\(\.|\.\)/.test(smiles)) return "Misplaced component separator '.' in SMILES.";
       if (/^[-=#:\/\\]|[-=#:\/\\]$/.test(smiles)) return "Leading or trailing bond symbol in SMILES.";
-      let paren = 0, inBr = false, brBuf = "", atomsSeen = 0, lastAtomIdx = -1, prevWasBond = false;
-      const ringParity = {}, ringOpenAtom = {};
+      let paren = 0, inBr = false, brBuf = "", atomsSeen = 0, lastAtomIdx = -1, prevWasBond = false, pendingBond = "";
+      const ringParity = {}, ringOpenAtom = {}, ringOpenBond = {}, branchStack = [];
       let i = 0, n = smiles.length;
       while (i < n) {
         const ch = smiles[i];
@@ -2223,7 +2223,7 @@
             if (!/^\d*(?:[A-Z][a-z]?|[bcnosp*])(?:@{1,2})?(?:H\d*)?(?:[+-](?:\d+|[+-]*))?(?::\d+)?$/.test(brBuf)) {
               return `Invalid bracket atom '[${brBuf}]' in SMILES.`;
             }
-            inBr = false; brBuf = ""; lastAtomIdx = atomsSeen; atomsSeen++; prevWasBond = false; i++; continue;
+            inBr = false; brBuf = ""; lastAtomIdx = atomsSeen; atomsSeen++; prevWasBond = false; pendingBond = ""; i++; continue;
           }
           if (ch === "[") return "Nested '[' inside bracket atom.";
           if (!/[A-Za-z0-9@+\-*:]/ .test(ch)) return `Illegal character '${ch}' inside [...] atom.`;
@@ -2231,32 +2231,55 @@
         }
         if (ch === "[") { inBr = true; brBuf = ""; prevWasBond = false; i++; continue; }
         if (ch === "]") return "Unmatched closing ']' in SMILES.";
-        if (ch === "(") { paren++; prevWasBond = false; i++; continue; }
-        if (ch === ")") { if (prevWasBond) return "Trailing bond symbol before ')' in SMILES."; paren--; if (paren < 0) return "Unmatched closing ')' in SMILES."; prevWasBond = false; i++; continue; }
+        if (ch === "(") {
+          if (lastAtomIdx < 0) return "Branch '(' without a preceding atom in SMILES.";
+          branchStack.push(lastAtomIdx);
+          paren++; prevWasBond = false; pendingBond = ""; i++; continue;
+        }
+        if (ch === ")") {
+          if (prevWasBond) return "Trailing bond symbol before ')' in SMILES.";
+          paren--; if (paren < 0) return "Unmatched closing ')' in SMILES.";
+          lastAtomIdx = branchStack.length ? branchStack.pop() : -1;
+          prevWasBond = false; pendingBond = ""; i++; continue;
+        }
         if ("-=#:/\\".includes(ch)) {
           if (prevWasBond) return `Consecutive bond symbols in SMILES at position ${i + 1}.`;
-          prevWasBond = true; i++; continue;
+          prevWasBond = true; pendingBond = ch; i++; continue;
         }
-        if (ch === ".") { prevWasBond = false; lastAtomIdx = -1; i++; continue; }
+        if (ch === ".") { prevWasBond = false; pendingBond = ""; lastAtomIdx = -1; i++; continue; }
         prevWasBond = false;
         if (ch === "%" && i + 2 < n && /[0-9]{2}/.test(smiles.slice(i + 1, i + 3))) {
           if (lastAtomIdx < 0) return `Ring closure '%${smiles.slice(i + 1, i + 3)}' without a preceding atom in SMILES.`;
           const rk = smiles.slice(i + 1, i + 3);
           if (ringOpenAtom[rk] === lastAtomIdx) return `Self-loop ring closure '%${rk}' on the same atom in SMILES.`;
-          if (ringOpenAtom[rk] !== undefined) delete ringOpenAtom[rk]; else ringOpenAtom[rk] = lastAtomIdx;
+          const bOrd = "-=#:".includes(pendingBond) ? pendingBond : "";
+          if (ringOpenAtom[rk] !== undefined) {
+            if (ringOpenBond[rk] && bOrd && ringOpenBond[rk] !== bOrd) return `Conflicting bond orders '${ringOpenBond[rk]}' and '${bOrd}' on ring closure '%${rk}' in SMILES.`;
+            delete ringOpenAtom[rk]; delete ringOpenBond[rk];
+          } else {
+            ringOpenAtom[rk] = lastAtomIdx; ringOpenBond[rk] = bOrd;
+          }
+          pendingBond = "";
           ringParity[rk] = (ringParity[rk] || 0) + 1;
           i += 3; continue;
         }
         if (/[0-9]/.test(ch)) {
           if (lastAtomIdx < 0) return `Ring closure '${ch}' without a preceding atom in SMILES.`;
           if (ringOpenAtom[ch] === lastAtomIdx) return `Self-loop ring closure '${ch}' on the same atom in SMILES.`;
-          if (ringOpenAtom[ch] !== undefined) delete ringOpenAtom[ch]; else ringOpenAtom[ch] = lastAtomIdx;
+          const bOrd = "-=#:".includes(pendingBond) ? pendingBond : "";
+          if (ringOpenAtom[ch] !== undefined) {
+            if (ringOpenBond[ch] && bOrd && ringOpenBond[ch] !== bOrd) return `Conflicting bond orders '${ringOpenBond[ch]}' and '${bOrd}' on ring closure '${ch}' in SMILES.`;
+            delete ringOpenAtom[ch]; delete ringOpenBond[ch];
+          } else {
+            ringOpenAtom[ch] = lastAtomIdx; ringOpenBond[ch] = bOrd;
+          }
+          pendingBond = "";
           ringParity[ch] = (ringParity[ch] || 0) + 1;
           i++; continue;
         }
         const two = smiles.slice(i, i + 2);
-        if (two === "Cl" || two === "Br") { lastAtomIdx = atomsSeen; atomsSeen++; i += 2; continue; }
-        if ("BCNOPSFIbcnops*".includes(ch)) { lastAtomIdx = atomsSeen; atomsSeen++; i++; continue; }
+        if (two === "Cl" || two === "Br") { lastAtomIdx = atomsSeen; atomsSeen++; pendingBond = ""; i += 2; continue; }
+        if ("BCNOPSFIbcnops*".includes(ch)) { lastAtomIdx = atomsSeen; atomsSeen++; pendingBond = ""; i++; continue; }
         return `Invalid SMILES token '${ch}' at position ${i + 1} (valid organic atoms: B,C,N,O,P,S,F,Cl,Br,I or bracketed [..]).`;
       }
       if (inBr) return "Unclosed '[' bracket in SMILES.";
@@ -2638,7 +2661,7 @@
               const occ = (row["occupancy"] && row["occupancy"] !== "." && row["occupancy"] !== "?") ? parseFloat(row["occupancy"]) : 1.0;
               const bfac = (row["B_iso_or_equiv"] && row["B_iso_or_equiv"] !== "." && row["B_iso_or_equiv"] !== "?") ? parseFloat(row["B_iso_or_equiv"]) : 0.0;
               const element = inferElement(name, row["type_symbol"] || "", resName);
-              if (element === "H" || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+              if (element === "H" || element === "D" || element === "T" || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
               atoms.push({ serial: parseAtomSerialJS(row["id"], atoms.length + 1), name, altLoc: alt, resName, chainId, resSeq, ins, x, y, z, occ: Number.isFinite(occ) ? occ : 1.0, bfac: Number.isFinite(bfac) ? bfac : 0.0, element, isHet: group==="HETATM" });
             }
           }
@@ -2662,7 +2685,7 @@
             const occ = parseFloat(line.slice(54,60).trim() || "1.0");
             const bfac = parseFloat(line.slice(60,66).trim() || "0.0");
             const element = inferElement(name, line.length >= 78 ? line.slice(76,78) : "", resName);
-            if (element === "H" || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+            if (element === "H" || element === "D" || element === "T" || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
             atoms.push({ serial: parseAtomSerialJS(line.slice(6,11), atoms.length + 1), name, altLoc: alt, resName, chainId, resSeq, ins, x, y, z, occ: Number.isFinite(occ) ? occ : 1.0, bfac: Number.isFinite(bfac) ? bfac : 0.0, element, isHet: line.startsWith("HETATM") });
           }
         }
@@ -3850,7 +3873,7 @@
         }
       }
       if (!text) {
-        if (qList) qList.innerHTML = `<div style="color:var(--rose); font-weight:700;">Could not load 1M17.cif (${lastErr}). Check internet connection or enter 1M17 in the RCSB PDB box above.</div>`;
+        if (qList) qList.innerHTML = `<div style="color:var(--rose); font-weight:700;">Could not load 1M17.cif (${escapeHtml(lastErr)}). Check internet connection or enter 1M17 in the RCSB PDB box above.</div>`;
         if (typeof showToast === "function") showToast(`Could not load 1M17.cif (${lastErr}).`, "error");
         return;
       }

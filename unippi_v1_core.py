@@ -415,7 +415,7 @@ def parse_pdb_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                     bfac = _safe_float_core(line[60:66].strip() or 0.0, 0.0)
                     raw_el = line[76:78].strip() if len(line) >= 78 else ""
                     element = infer_element(name, raw_el, res_name)
-                    if element == "H":
+                    if element in ("H", "D", "T"):
                         continue
                     atoms.append(Atom(
                         serial, name, alt_loc, res_name, chain_id, res_seq,
@@ -661,7 +661,7 @@ def parse_mmcif_file(filepath: str) -> Tuple[List[Atom], Dict[str, str]]:
                     bfac = _safe_float_core(bfac_str, 0.0) if bfac_str not in (".", "?") else 0.0
                     raw_el = row.get("type_symbol", "")
                     element = infer_element(name, raw_el, res_name)
-                    if element == "H":
+                    if element in ("H", "D", "T"):
                         continue
                     atoms.append(Atom(
                         serial, name, alt_loc, res_name, chain_id, res_seq,
@@ -3454,7 +3454,7 @@ def _collect_struct_files(target: str) -> Tuple[List[str], Optional[str]]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="UniPPI-OWL CLI (UniPPI-v2.1.11): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
+        description="UniPPI-OWL CLI (UniPPI-v2.1.12): Universal Multi-Modal Structure-to-Affinity & Interface Auditing Engine"
     )
     parser.add_argument("-i", "--input", type=str, help="Input directory, .zip archive, or single .cif/.pdb file")
     parser.add_argument("-o", "--output", "--out", type=str, default="./unippi_results", help="Output directory")

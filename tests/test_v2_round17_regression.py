@@ -72,12 +72,14 @@ def test_round17_all():
             ["python3", str(ROOT / "unippi_v2_cli.py"), "--input", os.path.join(td, "missing.pdb"), "--out", td],
             capture_output=True, text=True
         )
-        assert r.returncode == 2 and "[UniPPI-v2.1.11 ERROR]" in r.stderr, (r.returncode, r.stderr)
-    print("[PASS] #3 (LOW): unippi_v2_cli.py uses unified [UniPPI-v2.1.11 ERROR] prefix on all error paths")
+        import unippi_v2_cli as _cli
+    assert r.returncode == 2 and f"[{_cli.MODEL_VERSION_V2} ERROR]" in r.stderr, (r.returncode, r.stderr)
+    print(f"[PASS] #3 (LOW): unippi_v2_cli.py uses unified [{_cli.MODEL_VERSION_V2} ERROR] prefix on all error paths")
 
     # Version 2.1.11 sync
-    assert 'version = "2.1.11"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert '<meta name="unippi-owl-build" content="2.1.11" />' in html
+    ver = _cli.MODEL_VERSION_V2.replace("UniPPI-v", "")
+    assert f'version = "{ver}"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert f'<meta name="unippi-owl-build" content="{ver}" />' in html
     print("\n=== ALL ROUND 17 (v2.1.11) FORENSIC REGRESSION CHECKS PASSED ===")
 
 
